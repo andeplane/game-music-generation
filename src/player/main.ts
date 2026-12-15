@@ -448,6 +448,11 @@ async function start(): Promise<boolean> {
     // Yield once so even a synchronous constructor failure clears the lock.
     await Promise.resolve();
     if (mine !== ticket) return false;
+    const startupTimeout = window.setTimeout(() => {
+      if (mine !== ticket) return;
+      stop();
+      put(view.status, 'Audio did not start. Press Play to retry.');
+    }, 5000);
     try {
       ctx ??= new AudioContext();
       await ctx.resume();
@@ -460,7 +465,7 @@ async function start(): Promise<boolean> {
         loading = new AbortController();
         const bank = await loadBank(ctx, loading.signal);
         if (mine !== ticket) return false;
-        loading = undefined;
+        // Keep the controller until Stop so the optional sample download can be cancelled.
         if (document.hidden) {
           stop();
           return false;
@@ -495,6 +500,7 @@ async function start(): Promise<boolean> {
       }
       return false;
     } finally {
+      window.clearTimeout(startupTimeout);
       if (mine === ticket) {
         unlocking = undefined;
         draw();

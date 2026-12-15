@@ -87,7 +87,10 @@ export function controls(
   // Locked browsers always send mouse events, even when they omit pointer events.
   // Capture is requested on release, so the acquiring click never swings.
   canvas.onmousedown = (e) => {
-    if (locked() && e.button === 0) attack();
+    if (locked() && e.button === 0) {
+      enableAudio();
+      attack();
+    }
   };
   canvas.onpointerdown = (e) => {
     if (locked() || e.button !== 0) return;
@@ -109,6 +112,7 @@ export function controls(
   };
   canvas.onpointerup = (e) => {
     if (pointer !== e.pointerId || locked()) return;
+    if (e.pointerType !== 'mouse') enableAudio();
     pointer = -1;
     if (drag >= 5) return;
     if (e.pointerType !== 'mouse' || !canvas.requestPointerLock) {
@@ -145,6 +149,7 @@ export function controls(
   stick.onpointermove = (e) => {
     if (stick.hasPointerCapture(e.pointerId)) move(e);
   };
+  stick.onpointerup = () => enableAudio();
   stick.onlostpointercapture = release;
   return () => ({
     x: jx + held('KeyD') + held('ArrowRight') - held('KeyA') - held('ArrowLeft'),

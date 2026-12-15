@@ -23,6 +23,10 @@ On the [island](https://andeplane.github.io/game-music-generation/island.html), 
 
 The label shows the current bar, so you may hear the previous mood finish after a discovery. The island opens in Summer Cove. Change the visuals in place with the style menu or start with [Summer Cove](https://andeplane.github.io/game-music-generation/island.html?style=cove), [Ember Pines](https://andeplane.github.io/game-music-generation/island.html?style=ember), [Pocket Isles](https://andeplane.github.io/game-music-generation/island.html?style=bits), [Moonlit Hollow](https://andeplane.github.io/game-music-generation/island.html?style=moon) or [Blossom Ridge](https://andeplane.github.io/game-music-generation/island.html?style=bloom).
 
+### Audio startup
+
+Both pages include nine recorded notes, one per instrument sound. Playback can start on your first gesture. The other 52 notes download together in the background. When available, the sampler uses closer pitches for new notes while the ones already playing ring out. The island offers a retry after five seconds if the audio device stalls.
+
 ## Add music to a game
 
 Copy [`src/music`](src/music) into your TypeScript project and serve [`public/recordings`](public/recordings) at `./recordings/` relative to the page. Keep `index.json` alongside the MP3s. The engine uses Web Audio and runs independently of the 3D renderer.

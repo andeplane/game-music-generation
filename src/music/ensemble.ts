@@ -58,20 +58,23 @@ function recordings(index: unknown): Recording[] {
   return index.samples;
 }
 
-/** Fetch the VSCO 2 CE sample manifest and decode up to four recordings at once. */
+type Pitch = Pick<Recording, 'voice' | 'root'>;
+
+// The Pages build supplies this pack. Standalone games can keep serving
+// their own index.json and files without any build plugin.
+declare const __TIDES_PACK__: {
+  starter: (Pitch & { data: string })[];
+  rest: (Pitch & { offset: number; size: number })[];
+  fileName: string;
+};
+
+/** Decode at most four recordings at a time. Existing sources keep their
+ * original buffer when a closer pitch becomes available for future notes. */
 export async function loadBank(
   ctx: BaseAudioContext,
   signal?: AbortSignal,
-  baseUrl = './recordings/',
+  baseUrl?: string,
 ): Promise<Bank> {
-  const prefix = baseUrl.endsWith('/') ? baseUrl : baseUrl + '/';
-  async function local(file: string) {
-    const response = await fetch(prefix + file, { signal });
-    if (!response.ok) throw Error('Missing recording ' + file);
-    return response;
-  }
-
-  const samples = recordings(await (await local('index.json')).json());
   const bank: Bank = {
     piano: [],
     harp: [],
@@ -83,22 +86,50 @@ export async function loadBank(
     short: [],
     wood: [],
   };
-  let cursor = 0;
-  async function decode() {
-    while (cursor < samples.length) {
-      signal?.throwIfAborted();
-      const { voice, root, file } = samples[cursor++];
-      const bytes = await (await local(file)).arrayBuffer();
-      const buffer = await ctx.decodeAudioData(bytes);
-      signal?.throwIfAborted();
-      if (!buffer.length) throw Error('Empty recording ' + file);
-      bank[voice].push({ root, buffer });
+  async function add<T extends Pitch>(
+    samples: T[],
+    read: (item: T) => ArrayBuffer | Promise<ArrayBuffer>,
+  ) {
+    let cursor = 0;
+    async function decode() {
+      while (cursor < samples.length) {
+        signal?.throwIfAborted();
+        const item = samples[cursor++];
+        const buffer = await ctx.decodeAudioData(await read(item));
+        signal?.throwIfAborted();
+        if (!buffer.length) throw Error('Empty recording for ' + item.voice);
+        const notes = bank[item.voice];
+        notes.push({ root: item.root, buffer });
+        notes.sort((a, b) => a.root - b.root);
+      }
+    }
+    await Promise.all(Array.from({ length: 4 }, decode));
+    for (const [role, notes] of Object.entries(bank)) {
+      if (!notes.length) throw Error('Missing instrument ' + role);
     }
   }
-  await Promise.all(Array.from({ length: 4 }, decode));
-  for (const [role, notes] of Object.entries(bank)) {
-    if (!notes.length) throw Error('Missing instrument ' + role);
-    notes.sort((a, b) => a.root - b.root);
+
+  if (baseUrl === undefined && typeof __TIDES_PACK__ !== 'undefined') {
+    const { starter, rest, fileName } = __TIDES_PACK__;
+    await add(starter, ({ data }) => Uint8Array.from(atob(data), (c) => c.charCodeAt(0)).buffer);
+    async function expand() {
+      const response = await fetch(fileName, { signal });
+      if (!response.ok) throw Error('Could not fetch ' + fileName);
+      const bytes = await response.arrayBuffer();
+      await add(rest, ({ offset, size }) => bytes.slice(offset, offset + size));
+    }
+    void expand().catch((error) => {
+      if (!signal?.aborted) console.warn('Keeping the starter instruments', error);
+    });
+  } else {
+    const prefix = (baseUrl ?? './recordings/').replace(/\/?$/, '/');
+    async function local(file: string) {
+      const response = await fetch(prefix + file, { signal });
+      if (!response.ok) throw Error('Missing recording ' + file);
+      return response;
+    }
+    const samples = recordings(await (await local('index.json')).json());
+    await add(samples, async ({ file }) => (await local(file)).arrayBuffer());
   }
   return bank;
 }

@@ -58,6 +58,8 @@ const audio = element('sound'),
 let active = false,
   silent = false,
   playing = false,
+  failed = false,
+  attempt = 0,
   current: Mood | undefined;
 try {
   silent = localStorage.getItem('tides.island.muted') === 'yes';
@@ -80,34 +82,50 @@ function drawAudio() {
   moodText.textContent = active
     ? current
       ? moods[current].name
-      : 'Loading music…'
-    : silent
-      ? 'Music off'
-      : 'Move to play music';
+      : 'Starting music…'
+    : failed
+      ? 'Click to retry music'
+      : silent
+        ? 'Music off'
+        : 'Move to play music';
   element('music').classList.toggle('playing', playing && active);
 }
 export function enableAudio() {
-  if (silent || active || document.hidden) return;
+  if (silent || playing || document.hidden) return;
+  if (active) {
+    // A gesture may unlock a suspended context after a tab switch or touch.
+    // The original attempt owns its completion and any error message.
+    void music.start().catch(() => {});
+    return;
+  }
+  const mine = ++attempt;
+  failed = false;
   active = true;
   drawAudio();
   music
     .start()
     .then(() => {
+      if (mine !== attempt) return;
       playing = true;
       drawAudio();
     })
-    .catch(() => {
+    .catch((error) => {
+      if (mine !== attempt) return;
+      console.warn('Music startup failed', error);
       active = false;
-      silent = true;
+      failed = true;
+      current = undefined;
+      trackText.textContent = 'Tides';
       drawAudio();
-      announce('Music could not load. Tap the speaker to retry.');
+      announce('Music unavailable. Click or move to retry.');
     });
 }
 function pause() {
+  attempt++;
   active = false;
   playing = false;
   drawAudio();
-  void music.pause();
+  void music.pause().catch((error) => console.warn('Could not suspend music', error));
 }
 audio.onclick = () => {
   audio.blur();

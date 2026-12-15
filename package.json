@@ -14,7 +14,7 @@
     "build": "npm run check && vite build",
     "preview": "vite preview",
     "verify": "npm test && npm run build",
-    "test:browser": "node scripts/test-player.mjs && node scripts/test-island.mjs",
+    "test:browser": "node scripts/test-startup.mjs && node scripts/test-player.mjs && node scripts/test-island.mjs",
     "capture": "node scripts/capture-island.mjs"
   },
   "dependencies": {

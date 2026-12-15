@@ -48,6 +48,9 @@ export function createGameMusic(options: GameMusicOptions = {}) {
   let music: Director | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
   let starting: Promise<void> | undefined;
+  let finishStart: (() => void) | undefined;
+  let retryUnlock: (() => void) | undefined;
+  let resumedAt = 0;
   let suspending: Promise<void> | undefined;
   let generation = 0,
     disposed = false;
@@ -58,7 +61,9 @@ export function createGameMusic(options: GameMusicOptions = {}) {
     // Scheduling happens ahead of playback. Publish only once the audio clock
     // has crossed the bar boundary, including when resuming a pending change.
     const bar = music.state().live;
-    if (!bar || (live?.mood === bar.id && live.track === bar.track)) return;
+    if (!bar) return;
+    if (ctx.currentTime > resumedAt) finishStart?.();
+    if (live?.mood === bar.id && live.track === bar.track) return;
     if (live?.track !== bar.track) history = rememberTrack(tracks, history, bar.track);
     live = { mood: bar.id, track: bar.track };
     options.onChange?.({ ...live });
@@ -86,65 +91,96 @@ export function createGameMusic(options: GameMusicOptions = {}) {
   }
 
   async function activate(ticket: number) {
-    try {
-      const audio = (ctx ??= new AudioContext());
-      // Ask for playback in the gesture, even if a previous suspend is in flight.
-      const unlocking = audio.resume();
-      if (!bank) {
-        const request = new AbortController();
-        loading = request;
-        bank = loadBank(audio, request.signal, options.baseUrl).catch((error) => {
-          // A failed download during pause must be retryable on the next gesture.
-          if (loading === request) bank = undefined;
-          throw error;
-        });
-      }
-      const [samples] = await Promise.all([bank, unlocking, suspending]);
-      if (ticket !== generation) return;
-      // Some browsers ignore resume() while suspend() is still pending.
-      if (audio.state !== 'running') await audio.resume();
-      if (ticket !== generation) return;
-      if (audio.state !== 'running') throw Error('Audio is suspended. Start from a user gesture.');
-      if (!music) {
-        band = ensemble(audio, audio.destination, samples);
-        band.mix(intensity, null, volume);
-        music = director(audio, band.play, {
-          track,
-          mood,
-          seed: variant(),
-          trackBars: 32,
-          onTransition: band.transition,
-          nextTrack() {
-            track = drawTrack(tracks, history).id;
-            return { track, seed: variant() };
-          },
-        });
-        music.start();
-      }
-      timer ??= setInterval(tick, 25);
-    } catch (error) {
-      if (ticket !== generation) return;
-      await release();
-      throw error;
+    const audio = (ctx ??= new AudioContext());
+    // A later, permitted gesture can unlock a still-pending resume request.
+    function unlock() {
+      return new Promise<void>((resolve, reject) => {
+        retryUnlock = () => {
+          void audio.resume().then(resolve, reject);
+        };
+        retryUnlock();
+      });
     }
+    const unlocking = unlock();
+    if (!bank) {
+      const request = new AbortController();
+      loading = request;
+      bank = loadBank(audio, request.signal, options.baseUrl).catch((error) => {
+        // A failed download during pause must be retryable on the next gesture.
+        if (loading === request) bank = undefined;
+        throw error;
+      });
+    }
+    const [samples] = await Promise.all([bank, unlocking, suspending]);
+    if (ticket !== generation) return;
+    // Some browsers ignore resume() while suspend() is still pending.
+    if (audio.state !== 'running') await unlock();
+    if (ticket !== generation) return;
+    if (audio.state !== 'running') throw Error('Audio is suspended. Start from a user gesture.');
+    if (!music) {
+      band = ensemble(audio, audio.destination, samples);
+      band.mix(intensity, null, volume);
+      music = director(audio, band.play, {
+        track,
+        mood,
+        seed: variant(),
+        trackBars: 32,
+        onTransition: band.transition,
+        nextTrack() {
+          track = drawTrack(tracks, history).id;
+          return { track, seed: variant() };
+        },
+      });
+      music.start();
+    }
+    resumedAt = audio.currentTime;
+    timer = setInterval(tick, 25);
+  }
+
+  function cancelStart() {
+    generation++;
+    finishStart?.();
+    finishStart = undefined;
+    retryUnlock = undefined;
+    starting = undefined;
   }
 
   function start(): Promise<void> {
     if (disposed) return Promise.reject(Error('Music has been disposed'));
-    if (starting) return starting;
+    if (starting) {
+      if (ctx?.state !== 'running') retryUnlock?.();
+      return starting;
+    }
     if (timer !== undefined && ctx?.state === 'running') return Promise.resolve();
+    stopTimer();
     const ticket = ++generation;
-    starting = activate(ticket).finally(() => {
-      if (ticket === generation) starting = undefined;
-    });
+    let deadline: ReturnType<typeof setTimeout>;
+    // Count the first live bar (or resumed clock) as success. A successful
+    // resume() alone does not guarantee that the device is rendering audio.
+    starting = new Promise<void>((resolve, reject) => {
+      finishStart = resolve;
+      deadline = setTimeout(() => reject(Error('Audio startup timed out')), 5000);
+      activate(ticket).catch(reject);
+    })
+      .catch((error) => {
+        if (ticket !== generation) return;
+        cancelStart();
+        // Release synchronously detaches the graph. Never block a retry on
+        // close() from a stalled audio device.
+        void release().catch(() => {});
+        throw error;
+      })
+      .finally(() => {
+        clearTimeout(deadline);
+        if (ticket === generation) cancelStart();
+      });
     return starting;
   }
 
   function pause(): Promise<void> {
     // A pending download may finish while paused. Keep its samples for resume
     // and invalidate the old start request so it cannot start the director.
-    generation++;
-    starting = undefined;
+    cancelStart();
     stopTimer();
     if (!ctx || ctx.state === 'closed') return Promise.resolve();
     const audio = ctx;
@@ -195,8 +231,7 @@ export function createGameMusic(options: GameMusicOptions = {}) {
 
   function dispose(): Promise<void> {
     disposed = true;
-    generation++;
-    starting = undefined;
+    cancelStart();
     return release();
   }
 
