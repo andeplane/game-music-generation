@@ -1,0 +1,29 @@
+{
+  "name": "game-music-generation",
+  "version": "0.1.0",
+  "description": "Tides, a generative game score and a playable island",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "vite",
+    "check": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts",
+    "build": "npm run check && vite build",
+    "preview": "vite preview",
+    "verify": "npm test && npm run build"
+  },
+  "dependencies": {
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "@types/three": "0.180.0",
+    "typescript": "~5.9.3",
+    "vite": "^7.3.0",
+    "tsx": "^4.20.6",
+    "playwright": "^1.56.1"
+  }
+}
