@@ -141,8 +141,75 @@ interface Entry {
   silence: boolean;
 }
 
+interface Bow {
+  source: AudioBufferSourceNode;
+  level: AudioParam;
+  color: AudioParam;
+  curve: [time: number, level: number][];
+  off: number;
+  end: number;
+  limit: number;
+}
+
 interface Bridge extends Entry {
-  nodes: Set<GainNode>;
+  pivots: Map<number, Bow>;
+}
+
+// The sampled sections take different amounts of time to sound, even at
+// adjacent pitches. Find the first 40 ms of established tone once per take.
+const entrances = new WeakMap<AudioBuffer, number>();
+function bowEntrance(buffer: AudioBuffer) {
+  const cached = entrances.get(buffer);
+  if (cached !== undefined) return cached;
+  const samples = buffer.getChannelData(0);
+  const frames = Math.max(1, Math.round(buffer.sampleRate * 0.04));
+  const limit = Math.min(samples.length / 3, buffer.sampleRate * 1.2);
+  let offset = 0;
+  for (let i = 0; i + frames <= limit; i += frames) {
+    let energy = 0;
+    for (let j = i; j < i + frames; j++) energy += samples[j] * samples[j];
+    if (energy / frames >= 0.002) {
+      offset = i / buffer.sampleRate;
+      break;
+    }
+  }
+  entrances.set(buffer, offset);
+  return offset;
+}
+
+function ramp(bow: Bow, time: number, value: number) {
+  bow.level.linearRampToValueAtTime(value, time);
+  bow.curve.push([time, value]);
+}
+
+// Reschedule from the level at the *future* join, not the AudioParam's
+// current value. This also works when scheduling a whole offline rendition.
+function hold(bow: Bow, at: number) {
+  let [time, value] = bow.curve[0];
+  for (const [next, target] of bow.curve) {
+    if (next > at) {
+      if (at > time) value += (target - value) * ((at - time) / (next - time));
+      break;
+    }
+    time = next;
+    value = target;
+  }
+  bow.level.cancelScheduledValues(at);
+  bow.color.cancelScheduledValues(at);
+  bow.curve.length = 0;
+  ramp(bow, at, value);
+  return value;
+}
+
+function releaseBow(bow: Bow, at: number, seconds: number) {
+  if (at >= bow.end) return;
+  const level = hold(bow, at);
+  bow.off = at;
+  const fade = Math.min(seconds, bow.limit - at);
+  ramp(bow, at + fade * 0.56, level * 0.31);
+  ramp(bow, at + fade, 0);
+  bow.end = at + fade;
+  bow.source.stop(bow.end + 0.004);
 }
 
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
@@ -201,8 +268,125 @@ export function ensemble(ctx: BaseAudioContext, output: AudioNode, bank: Bank) {
     parts.set(role, mix);
   }
 
-  // Struck samples include their own decay. Sustains release without looping.
-  function sound(note: Note, origin: number, cue: boolean, role: Role, weight: number, carry?: Bridge) {
+  const held = new Map<string, Bow>();
+
+  function beginBow(note: Note, t: number, role: 'cello' | 'strings', stroke: number) {
+    const sample = bank[role].reduce((a, b) =>
+      Math.abs(b.root - note.midi) < Math.abs(a.root - note.midi) ? b : a,
+    );
+    const rate = 2 ** ((note.midi - sample.root) / 12);
+    // A connected change of pitch starts with the bow already moving.
+    // Keep more of the natural attack for a fresh sustained stroke.
+    const lead = note.articulation === 'legato' ? 0 : Math.min(stroke * 0.14, 0.16);
+    const offset = Math.max(0, bowEntrance(sample.buffer) - lead * rate);
+    const source = ctx.createBufferSource();
+    source.buffer = sample.buffer;
+    source.playbackRate.value = rate;
+    const tone = ctx.createBiquadFilter();
+    tone.type = 'lowpass';
+    tone.Q.value = 0.1;
+    tone.frequency.value = patches[role][4] * 0.62;
+    const env = gain(0, parts.get(role));
+    source.connect(tone);
+    tone.connect(env);
+    const bow: Bow = {
+      source,
+      level: env.gain,
+      color: tone.frequency,
+      curve: [[t, 0]],
+      off: t,
+      end: t,
+      limit: t + (sample.buffer.duration - offset) / rate - 0.012,
+    };
+    bow.level.setValueAtTime(0, t);
+    active.add(source);
+    source.onended = () => {
+      active.delete(source);
+      const key = role + note.midi;
+      if (held.get(key) === bow) held.delete(key);
+      source.disconnect();
+      tone.disconnect();
+      env.disconnect();
+    };
+    source.start(t, offset);
+    return bow;
+  }
+
+  function bowed(note: Note, t: number, role: 'cello' | 'strings', cue: boolean, carry?: Bridge) {
+    const { articulation, midi, velocity } = note;
+    const detached = articulation === 'detached' || articulation === 'spiccato';
+    const connected = articulation === 'legato';
+    const stroke = note.len * unit * (detached ? 0.76 : 1);
+    const key = role + midi;
+    const prior = cue ? undefined : held.get(key);
+    const tied =
+      prior &&
+      !detached &&
+      !note.bend &&
+      prior.off + 0.1 >= t &&
+      prior.end > t &&
+      prior.limit >= t + stroke + 0.08
+        ? prior
+        : undefined;
+    const pivot = !cue && !carry && bridge && t < bridge.end ? bridge.pivots.get(midi) : undefined;
+    const unison = bridge && pivot && (pivot === prior || t < bridge.start + 0.12);
+    // A scored unison takes over the pivot. If it belongs to a different
+    // section, withdraw the extra attack before it sounds.
+    if (unison && bridge && pivot) {
+      bridge.pivots.delete(midi);
+      if (pivot !== tied) releaseBow(pivot, t, 0.13);
+    }
+    if (prior && !tied && prior !== pivot && prior.off > t) releaseBow(prior, t, 0.16);
+    const bow = tied ?? beginBow(note, t, role, stroke);
+    if (tied) hold(tied, t);
+    if (!cue && !detached && !note.bend) held.set(key, bow);
+    else if (!cue) held.delete(key);
+    carry?.pivots.set(midi, bow);
+
+    const [level, , attack, , cutoff] = patches[role];
+    const strength = level * velocity * (cue ? 1.13 : 1);
+    const available = bow.limit - t;
+    const duration = Math.min(stroke, available - Math.min(0.13, available * 0.12));
+    const off = t + duration;
+    if (note.bend) {
+      bow.source.detune.setValueAtTime(0, t);
+      bow.source.detune.linearRampToValueAtTime(note.bend * 0.43, off);
+    }
+
+    // Bow pressure opens the tone through the middle of the stroke. Leave
+    // vibrato and pitch to the player in the recording.
+    const rise = Math.min(
+      duration * 0.3,
+      carry && !tied ? 0.48 : detached ? 0.045 : connected ? 0.074 : attack,
+    );
+    const brightness = cutoff * (0.58 + 0.62 * velocity);
+    bow.color.setTargetAtTime(brightness, t, rise * 0.7);
+    bow.color.setTargetAtTime(brightness * 0.76, t + duration * 0.54, duration * 0.24);
+    const shape = (time: number, amount: number) => {
+      if (!cue && !carry && !unison && entry && time < entry.end) {
+        const floor = entry.silence ? 0.015 : 0.22;
+        const progress = clamp((time - entry.start) / entry.duration);
+        amount *= floor + (1 - floor) * Math.sin((progress * Math.PI) / 2);
+      }
+      ramp(bow, time, strength * amount);
+    };
+    shape(t + rise, detached ? 1 : 0.86);
+    shape(t + duration * 0.44, carry ? 0.68 : detached ? 0.84 : 1);
+    shape(off, carry ? 0 : detached ? 0.5 : 0.8);
+    bow.off = off;
+    const release = detached ? 0.1 : connected ? 0.23 : role === 'cello' ? 0.34 : 0.62;
+    const fade = carry ? 0 : Math.min(release, bow.limit - off);
+    if (fade) {
+      shape(off + fade * 0.55, detached ? 0.14 : 0.3);
+      shape(off + fade, 0);
+    }
+    // An undecayed take can be tied by moving its scheduled stop later.
+    bow.end = off + fade;
+    bow.source.stop(bow.end + 0.004);
+  }
+
+  // Struck samples include their own decay.
+  function sound(note: Note, origin: number, cue: boolean, role: Role, weight: number) {
     const { voice, at, len, midi, velocity } = note;
     const [level, , attack, release, cutoff] = patches[role];
     const t = origin + at * unit;
@@ -215,7 +399,7 @@ export function ensemble(ctx: BaseAudioContext, output: AudioNode, bank: Bank) {
     src.playbackRate.value = rate;
     const duration = Math.min(len * unit, (src.buffer.duration / rate) * 0.89);
     const end = Math.min(t + src.buffer.duration / rate - 0.008, t + duration + release);
-    const sustained = ['strings', 'cello', 'bass'].includes(role);
+    const sustained = role === 'bass';
     const strength = level * velocity * weight * (cue ? 1.13 : 1);
     const env = gain(0, parts.get(voice));
     const tone = ctx.createBiquadFilter();
@@ -241,13 +425,7 @@ export function ensemble(ctx: BaseAudioContext, output: AudioNode, bank: Bank) {
     env.gain.exponentialRampToValueAtTime(strength * 0.047, off + 0.8 * fade);
     env.gain.linearRampToValueAtTime(0, end);
 
-    if (carry) {
-      // A held pitch from the outgoing harmony releases under the new phrase.
-      expression.gain.setValueAtTime(1, t);
-      expression.gain.setValueAtTime(1, t + carry.duration * 0.14);
-      expression.gain.linearRampToValueAtTime(0, t + carry.duration);
-      carry.nodes.add(expression);
-    } else if (!cue && entry && t < entry.end) {
+    if (!cue && entry && t < entry.end) {
       // Let the common tone lead, then bring back rhythm and low frequencies.
       const delayed = role === 'drums' || role === 'short';
       const floor = entry.silence ? 0.015 : delayed ? 0.04 : sustained ? 0.22 : 0.4;
@@ -264,7 +442,6 @@ export function ensemble(ctx: BaseAudioContext, output: AudioNode, bank: Bank) {
     active.add(src);
     src.onended = () => {
       active.delete(src);
-      carry?.nodes.delete(expression);
       src.disconnect();
       tone.disconnect();
       expression.disconnect();
@@ -281,28 +458,36 @@ export function ensemble(ctx: BaseAudioContext, output: AudioNode, bank: Bank) {
       if (midi >= 69) sound(note, origin, cue, 'bells', 0.47);
     } else if (voice === 'drums' && midi === 76) {
       sound(note, origin, cue, 'wood', 0.53);
+    } else if (
+      voice === 'cello' &&
+      (note.articulation === 'spiccato' || (!note.articulation && len < 1.12))
+    ) {
+      const t = origin + note.at * unit;
+      if (!cue && bridge && t < bridge.start + 0.12) {
+        const pivot = bridge.pivots.get(midi);
+        if (pivot) releaseBow(pivot, t, 0.1);
+        bridge.pivots.delete(midi);
+      }
+      sound(note, origin, cue, 'short', 1);
+    } else if (voice === 'cello' || voice === 'strings') {
+      bowed(note, origin + note.at * unit, voice, cue);
     } else {
-      const role = voice === 'cello' && len < 1.12 ? 'short' : voice;
-      sound(note, origin, cue, role, 1);
+      sound(note, origin, cue, voice, 1);
     }
   }
 
   function transition(from: Bar, to: Bar, duration: number) {
     const start = to.start;
     if (bridge && bridge.end > start) {
-      for (const node of bridge.nodes) {
-        const a = node.gain;
-        const progress = clamp(((start - bridge.start) / bridge.duration - 0.14) / 0.86);
-        a.cancelScheduledValues(start);
-        a.setValueAtTime(1 - progress, start);
-        a.linearRampToValueAtTime(0, start + 0.28);
-      }
+      for (const bow of bridge.pivots.values()) releaseBow(bow, start, 0.28);
     }
     entry = { start, duration, end: start + duration, silence: from.id === 'quiet' };
-    bridge = { ...entry, nodes: new Set() };
+    bridge = { ...entry, pivots: new Map() };
     if (entry.silence) return;
     for (const note of pivotNotes(from, to, duration)) {
-      sound(note, start, false, note.voice, 1, bridge);
+      if (note.voice === 'strings' || note.voice === 'cello') {
+        bowed(note, start + note.at * unit, note.voice, false, bridge);
+      }
     }
   }
 
@@ -334,6 +519,8 @@ export function ensemble(ctx: BaseAudioContext, output: AudioNode, bank: Bank) {
       source.disconnect();
     }
     active.clear();
+    held.clear();
+    bridge = undefined;
     master.disconnect();
     space.disconnect();
     space.buffer = null;

@@ -1,4 +1,4 @@
-import { pieceFor, motif, type Track, type WrittenPiece } from './pieces';
+import { pieceFor, motif, type Track, type ReturnBar, type WrittenPiece } from './pieces';
 
 // Tides. A bar is six eighth notes. All modes in a theme share a tonic and an audio clock.
 // The seed chooses a theme. Bar number, visit and mood choose its treatment.
@@ -16,6 +16,7 @@ export interface Note {
   midi: number;
   velocity: number;
   bend?: number;
+  articulation?: 'legato' | 'sustain' | 'detached' | 'spiccato';
 }
 
 const scales = {
@@ -268,6 +269,8 @@ const fold = (n: number, bottom: number, top: number) => {
 // and a cadence. Reuse these contours across the whole piece, including cues.
 export function theme(seed: number, track: Track = 'lantern'): number[][] {
   const piece = pieceFor(track);
+  if ('score' in piece)
+    return piece.score.slice(0, 2).map(({ cello }) => cello.map(([, pitch]) => pitch));
   if ('motifs' in piece) return [0, 1].map((i) => motif(piece, seed, i, 0).map((n) => n[1]));
   const rng = random(seed, 'theme');
   const leap = pick(rng, [2, 3, 4, 5]);
@@ -321,6 +324,10 @@ export function harmony(id: Mood, seed: number, bar: number, visit = 0, track: T
   const m = moods[id],
     section = Math.floor(bar / 8);
   const piece = pieceFor(track);
+  if ('score' in piece && id !== 'quiet') {
+    const { root } = piece.score[bar % piece.score.length];
+    return { root, scale: id === 'calm' ? piece.scale : m.scale };
+  }
   if ('harmony' in piece && id !== 'quiet') {
     const calm = id === 'calm';
     const path = piece.harmony[(seed + section + visit) & 1];
@@ -333,10 +340,100 @@ export function harmony(id: Mood, seed: number, bar: number, visit = 0, track: T
   return { scale: m.scale, root: Number(path[bar % 8]) };
 }
 
+type Play = (
+  voice: Voice,
+  at: number,
+  len: number,
+  midi: number,
+  amp: number,
+  articulation?: Note['articulation'],
+) => void;
+
+// A phrase leans forward in bar three and settles back for the cadence.
+// Move the players together within the bar, keeping the conductor's grid
+// intact. Recompute durations from the performed entries, including grace notes.
+function playReturn(
+  measure: ReturnBar,
+  id: Mood,
+  scale: Scale,
+  seed: number,
+  bar: number,
+  visit: number,
+  put: Play,
+) {
+  const step = bar % 4;
+  const lap = Math.floor(bar / 32);
+  const phrasing = random(seed, 'return', visit, Math.floor(bar / 4));
+  const touch = random(seed, 'bow', bar, visit);
+  const lean = [0, 0.04, -0.03, 0.105][step] + (phrasing() - 0.5) * 0.05;
+  const entry = (at: number) => Math.max(0, at + lean + (touch() - 0.5) * 0.06);
+  const cadence = step === 3;
+  const release = cadence ? (bar % 8 === 7 ? 3.04 : 3.85) : 5.84;
+  const hush = id === 'mystery' || id === 'suspense' || id === 'scary';
+  const strength = measure.level * (hush ? 0.77 : id === 'sorrow' ? 0.87 : 1);
+  // Revisit the first phrase with the other written answer. Further on,
+  // decide independently for each phrase so successive laps diverge.
+  const alternate = bar % 32 < 4 ? (seed + visit + lap) % 2 === 0 : phrasing() < 0.5;
+  const line = alternate && measure.answer ? measure.answer : measure.cello;
+  const starts = line.map(([at]) => entry(at));
+  for (const [i, [, pitch]] of line.entries()) {
+    const at = starts[i];
+    const next = starts[i + 1];
+    const end = next === undefined ? release : next - 0.055;
+    const arch = Math.sin((Math.PI * at) / 6);
+    // Lean into the neighbor and taper the release of a multi-note figure.
+    const weight = next === undefined && i > 0 ? 0.85 : 0.94 + 0.13 * arch;
+    // Use a fresh bow after a phrase rest or a late pickup. The notes
+    // changing pitch under a moving bow enter without another attack.
+    const fresh = i === 0 && (step === 0 || at > 0.45);
+    put(
+      'cello',
+      at,
+      end - at,
+      degree(scale, pitch - 7),
+      strength * weight,
+      fresh ? 'sustain' : 'legato',
+    );
+  }
+
+  if (measure.bass !== null) {
+    const at = entry(0.06);
+    const low = degree(scale, measure.bass - 14);
+    if (id === 'battle' || id === 'chase') {
+      // Keep the sung line intact. Let the low strings drive the pursuit.
+      const beat = id === 'battle' ? 3 : 2.5;
+      const fifth = fold(degree(scale, measure.root + 4), 32, 43);
+      put('bass', at, beat - 0.4, low, strength * 0.85, 'detached');
+      put('bass', entry(beat), 1.7, fifth, strength * 0.68, 'detached');
+    } else {
+      const end = release - (cadence ? 0.35 : 0.56 + 0.48 * touch());
+      put('bass', at, end - at, low, strength * 0.54, 'sustain');
+    }
+  }
+  if (measure.viola !== undefined && !hush) {
+    const at = entry(0.28 + 0.3 * touch());
+    put('strings', at, release - at - 0.15, degree(scale, measure.viola), strength * 0.41, 'sustain');
+  }
+
+  // During the interlude the piano takes the opening phrase in the foreground.
+  // Otherwise leave the upper octave to ring behind the cello's answer.
+  const solo = bar % 32 >= 16 && bar % 32 <= 20;
+  for (const [i, [beat, pitch]] of measure.piano.entries()) {
+    if (hush && i > 0 && !(solo && id === 'mystery')) break;
+    const at = entry(beat);
+    const weight = solo ? (hush ? 0.72 : 0.82) : 0.51;
+    const len = Math.min(release - at, solo ? 1.62 : 2.7 + touch() * 0.68);
+    put('piano', at, len, degree(scale, pitch), strength * weight * (1 - 0.09 * i));
+  }
+  if (id === 'wonder' && !cadence) {
+    put('bells', entry(0.43), 1.8, degree(scale, measure.root + 7), 0.21);
+  }
+}
+
 // Arrange one of the through-written themes in the requested mood. The same
 // accompaniment, register and rhythmic signature survive changes of harmony.
 function arrangePiece(
-  piece: WrittenPiece,
+  piece: WrittenPiece | { lead: 'cello'; score: ReturnBar[] },
   track: Track,
   id: Mood,
   seed: number,
@@ -355,58 +452,63 @@ function arrangePiece(
   const fast = ['chase', 'battle', 'triumph', 'adventure'].includes(id);
   const thin = cycle % 4 === 2 && step % 2;
   const rest = step === 7 && !fast;
-  const put = (voice: Voice, at: number, len: number, midi: number, amp: number) => {
+  const put: Play = (voice, at, len, midi, amp, articulation) => {
     const key = voice === 'drums' ? midi : midi + transpose(seed);
-    notes.push({ voice, at, len, midi: key, velocity: Math.min(0.97, amp * (0.95 + rng() * 0.1)) });
+    const note = { voice, at, len, midi: key, velocity: Math.min(0.97, amp * (0.95 + rng() * 0.1)) };
+    notes.push(articulation ? { ...note, articulation } : note);
   };
-  const low = fold(degree(scale, root), 31, 42);
-  const pedal = night && step % 4 !== 3 ? 38 : low;
-  if (track !== 'north' || step % 2 === 0 || fast || night) {
-    for (const t of piece.bass) {
-      if (t && (rest || night)) continue;
-      if (track === 'shoals')
-        put('cello', t, 0.79, t ? pitch(4, 38) : fold(pedal, 36, 48), t ? 0.41 : 0.62);
-      else put('bass', t, fast ? 2.68 : 5.68, pedal, night ? 0.65 : 0.42);
-    }
-  }
-  if (!thin && (!rest || track === 'north')) {
-    for (const [i, n] of piece.bed.entries()) {
-      if (track === 'reef' && step < 2 && !night && !fast) continue;
-      put('strings', 0.04 * i, 5.95, pitch(n, i === 2 ? 61 : 50), track === 'north' ? 0.4 : 0.24);
-    }
-  }
-  if (!thin && (!night || step % 2 === 0)) {
-    for (const [at, offset] of piece.figures) {
-      if ((rest && at > 1) || (track === 'north' && step % 2 === 0)) continue;
-      put(
-        piece.accompaniment,
-        at + 0.018 * rng(),
-        track === 'harbor' ? 0.96 : 1.9,
-        pitch(offset, track === 'north' ? 65 : 49),
-        night ? 0.2 : track === 'harbor' ? 0.36 : 0.32,
-      );
-    }
-  }
-  const row = motif(piece, seed, bar, visit);
   const lead = piece.lead;
-  const short = id === 'playful' || id === 'chase';
-  const tail = cycle % 4 === 3 && step >= 4;
-  const count = rest ? 1 : thin || (night && step % 2 === 1) ? Math.ceil(row.length / 2) : row.length;
-  for (let i = 0; i < count; i++) {
-    const [at, offset] = row[i];
-    const next = i === count - 1 ? 5.97 : row[i + 1][0];
-    const len = short ? Math.min(lead === 'strings' ? 1.2 : 0.69, next - at) : next - at;
-    const lo = piece.low + (night && lead !== 'cello' ? -8 : 0);
-    const key = pitch(offset, lo);
-    put(
-      lead,
-      at + 0.019 * rng(),
-      len,
-      key,
-      (night ? 0.47 : lead === 'strings' ? 0.77 : 0.65) * (1 - (0.2 * i) / count),
-    );
-    if ((tail || id === 'wonder') && i === 0 && lead !== 'bells')
-      put('bells', at + 0.095, 1.6, fold(key, 66, 82), 0.26);
+  if ('score' in piece) {
+    playReturn(piece.score[bar % piece.score.length], id, scale, seed, bar, visit, put);
+  } else {
+    const low = fold(degree(scale, root), 31, 42);
+    const pedal = night && step % 4 !== 3 ? 38 : low;
+    if (track !== 'north' || step % 2 === 0 || fast || night) {
+      for (const t of piece.bass) {
+        if (t && (rest || night)) continue;
+        if (track === 'shoals')
+          put('cello', t, 0.79, t ? pitch(4, 38) : fold(pedal, 36, 48), t ? 0.41 : 0.62, 'spiccato');
+        else put('bass', t, fast ? 2.68 : 5.68, pedal, night ? 0.65 : 0.42);
+      }
+    }
+    if (!thin && (!rest || track === 'north')) {
+      for (const [i, n] of piece.bed.entries()) {
+        if (track === 'reef' && step < 2 && !night && !fast) continue;
+        put('strings', 0.04 * i, 5.95, pitch(n, i === 2 ? 61 : 50), track === 'north' ? 0.4 : 0.24);
+      }
+    }
+    if (!thin && (!night || step % 2 === 0)) {
+      for (const [at, offset] of piece.figures) {
+        if ((rest && at > 1) || (track === 'north' && step % 2 === 0)) continue;
+        put(
+          piece.accompaniment,
+          at + 0.018 * rng(),
+          track === 'harbor' ? 0.96 : 1.9,
+          pitch(offset, track === 'north' ? 65 : 49),
+          night ? 0.2 : track === 'harbor' ? 0.36 : 0.32,
+        );
+      }
+    }
+    const row = motif(piece, seed, bar, visit);
+    const short = id === 'playful' || id === 'chase';
+    const tail = cycle % 4 === 3 && step >= 4;
+    const count = rest ? 1 : thin || (night && step % 2 === 1) ? Math.ceil(row.length / 2) : row.length;
+    for (let i = 0; i < count; i++) {
+      const [at, offset] = row[i];
+      const next = i === count - 1 ? 5.97 : row[i + 1][0];
+      const len = short ? Math.min(lead === 'strings' ? 1.2 : 0.69, next - at) : next - at;
+      const lo = piece.low + (night && lead !== 'cello' ? -8 : 0);
+      const key = pitch(offset, lo);
+      put(
+        lead,
+        at + 0.019 * rng(),
+        len,
+        key,
+        (night ? 0.47 : lead === 'strings' ? 0.77 : 0.65) * (1 - (0.2 * i) / count),
+      );
+      if ((tail || id === 'wonder') && i === 0 && lead !== 'bells')
+        put('bells', at + 0.095, 1.6, fold(key, 66, 82), 0.26);
+    }
   }
   if (fast || id === 'playful') {
     const pulses =
@@ -415,13 +517,16 @@ function arrangePiece(
       const strong = t % 3 === 0;
       put('drums', t, 0.7, id === 'playful' ? 76 : strong ? 36 : t % 1 ? 42 : 45, strong ? 0.6 : 0.33);
       if (lead !== 'cello' && track !== 'shoals' && id !== 'playful')
-        put('cello', t, 0.69, pitch(strong ? 0 : 4, 37), strong ? 0.51 : 0.34);
+        put('cello', t, 0.69, pitch(strong ? 0 : 4, 37), strong ? 0.51 : 0.34, 'spiccato');
     }
     if (id === 'triumph' || id === 'adventure') put('harp', 2.52, 1.85, pitch(7, 60), 0.42);
   }
   if (night) {
-    if (id === 'mystery') put('bells', 3.44, 1.7, pitch(8, 65), 0.31);
-    else
+    if (id === 'mystery') {
+      // Leave space for the piano's answer. Chimes belong in its rests.
+      if (track !== 'return') put('bells', 3.44, 1.7, pitch(8, 65), 0.31);
+      else if (step === 2 || step === 5) put('bells', step === 2 ? 4.1 : 2.72, 1.7, pitch(8, 65), 0.155);
+    } else
       for (const t of id === 'scary' ? [0, 0.72, 3, 3.72] : [0, 0.88])
         put('drums', t, 0.83, t % 1 ? 43 : 41, t % 1 ? 0.39 : 0.75);
     if (id === 'scary') {
@@ -432,8 +537,9 @@ function arrangePiece(
   }
   if (id === 'sorrow' || id === 'relief')
     put('strings', 0.37, 5.44, pitch(id === 'sorrow' ? 2 : 4, 51), 0.35);
-  if (id === 'relief') put('harp', 3.1, 2.36, pitch(7, 62), 0.4);
-  if (rest) put('strings', 0.02, 6.14, pitch(4, 53), 0.34);
+  if (id === 'relief' && (track !== 'return' || step % 2 === 1))
+    put('harp', 3.1, 2.36, pitch(7, 62), track === 'return' ? 0.24 : 0.4);
+  if (rest && track !== 'return') put('strings', 0.02, 6.14, pitch(4, 53), 0.34);
   return notes.sort((a, b) => a.at - b.at);
 }
 
@@ -454,8 +560,9 @@ export function compose(
     phrase = Math.floor(bar / 4);
   const rng = random(seed, id, visit, bar, 'performance');
   const lineRng = random(seed, id, visit, phrase, 'melody');
-  const put = (voice: Voice, at: number, len: number, midi: number, velocity: number) => {
+  const put: Play = (voice, at, len, midi, velocity, articulation) => {
     notes.push({
+      ...(articulation && { articulation }),
       voice,
       at,
       len,
@@ -499,11 +606,18 @@ export function compose(
     for (const t of pattern) {
       const accent = t % 3 === 0;
       const key = id === 'suspense' ? 38 : fold(chord(accent ? 0 : 4), 38, 53);
-      put('cello', t, accent ? 0.84 : 0.37, key, (accent ? 0.7 : 0.36) * dyn);
+      put('cello', t, accent ? 0.84 : 0.37, key, (accent ? 0.7 : 0.36) * dyn, 'spiccato');
     }
   } else if (!breath) {
-    put('cello', 0, step % 3 === 1 ? 3.74 : 5.65, fold(chord(0), 38, 49), night ? 0.68 : 0.43);
-    if (step % 3 === 1) put('cello', 4, 1.9, fold(chord(4), 43, 56), 0.41);
+    put(
+      'cello',
+      0,
+      step % 3 === 1 ? 3.74 : 5.65,
+      fold(chord(0), 38, 49),
+      night ? 0.68 : 0.43,
+      'sustain',
+    );
+    if (step % 3 === 1) put('cello', 4, 1.9, fold(chord(4), 43, 56), 0.41, 'legato');
   }
 
   if (!light && (!breath || tension) && !(form === 2 && step % 4 === 2)) {
@@ -648,12 +762,19 @@ export function pivotNotes(from: ScorePosition, to: ScorePosition, seconds: numb
   const keys = shared.length
     ? shared
     : b.filter((x) => a.some((y) => distance(x, y) === nearest)).slice(0, 1);
+  // The cello has fallen silent by the end of a four-bar phrase. Bring
+  // the common tone in underneath the next voice after that rest.
+  const breath =
+    from.track === 'return' &&
+    from.bar % 4 === 3 &&
+    !['battle', 'chase', 'scary', 'suspense'].includes(from.id);
   return keys.slice(0, 2).map((pitch, i) => ({
     voice: i ? 'cello' : 'strings',
+    articulation: 'sustain',
     midi: fold(48 + pitch, i ? 43 : 55, i ? 54 : 66),
     at: 0,
     len: seconds / unit,
-    velocity: i ? 0.29 : 0.52,
+    velocity: (i ? 0.29 : 0.52) * (breath ? 0.52 : 1),
   }));
 }
 
@@ -687,8 +808,9 @@ export function accent(
   };
   const [voice, pitches, times, answer, reply] = gestures[key];
   const span = seconds / unit;
-  const notes = pitches.map((midi, i) => ({
+  const notes: Note[] = pitches.map((midi, i) => ({
     voice,
+    ...(voice === 'cello' && { articulation: 'detached' as const }),
     at: times[i] * span,
     len: ((times[i + 1] ?? 1) - times[i]) * span,
     midi: midi + transpose(seed),
@@ -696,6 +818,7 @@ export function accent(
   }));
   notes.push({
     voice: answer,
+    ...(answer === 'cello' && { articulation: 'sustain' as const }),
     at: span * 0.62,
     len: span * 0.38,
     midi: reply + transpose(seed),

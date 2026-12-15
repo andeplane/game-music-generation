@@ -6,12 +6,16 @@ Tides is a TypeScript game music engine. It writes notes as you play and perform
 
 ## Hear the difference
 
+[Play The Long Return, version 71](https://andeplane.github.io/game-music-generation/?piece=return&seed=71). Listen for the cello's A–B♭–A figure, then hear the piano take it up an octave in bar 17. Keep Calm playing for 32 bars to hear the return at 60 seconds. In Mystery the piano raises B♭ to B. Relief brightens the harmony with F♯. Changing mood keeps the bar moving. Changing the composition or version starts a new phrase.
+
+A link with `?piece=return&seed=71` opens a variation without replacing your pinned favorite. Press **Pin** to keep this one.
+
 - **Change the mood.** Press **Play**, then try **Calm → Scary → Relief**. The score moves at the next available bar line. Set **Transition** to five seconds to hear the two passages overlap.
 - **Change the piece.** **Next piece** keeps the mood and changes the composition. **Vary** changes the version of the current piece. **Pin** keeps that piece and version across plays.
 - **Compare arrangements.** **Auto tour** holds one piece through twelve moods. Adjust **Tour passage** to spend longer in each. Try a reaction during **Quiet** to hear it on its own.
 - **Inspect the notes.** **Export MIDI** saves the first 32 bars of the current variation as separate instrument tracks. Live reactions, transitions, pitch effects and mix settings stay in the player.
 
-On the [island](https://andeplane.github.io/game-music-generation/island.html), click the landscape to enter first person and capture the mouse. Walk with **WASD** or the **arrow keys**, move the mouse to look around and left-click to swing your sword. Press **Esc** to release the cursor and return to third person. You can also drag to turn and use **Space** to swing. Walk up to treasure to collect it. Click a destination for guidance to the beach, cave or summit. Press a movement key or select the same destination to cancel a guided walk. Hold **Shift** to run. On a touchscreen, drag the joystick to walk, drag the view to turn, and tap the sword to swing. Movement starts the score. The speaker button pauses and resumes it.
+On the [island](https://andeplane.github.io/game-music-generation/island.html), click the landscape to enter first person and capture the mouse. Walk with **WASD** or the **arrow keys**, move the mouse to look around and left-click to swing your sword. Press **Esc** to release the cursor and return to third person. You can also drag to turn and use **Space** to swing. Walk up to treasure to collect it. Click a destination for guidance to the beach, cave or summit. Press a movement key or select the same destination to cancel a guided walk. Hold **Shift** to run. On a touchscreen, drag the joystick to walk, drag the view to turn, and tap the sword to swing. Select **Danger** for a guided approach to Bramble Grove. Each swing can hit one guard on contact. Watch for a crouch before a guard jumps. A hit interrupts it, and the two segments overhead show how much health remains. Movement starts the score. The speaker button pauses and resumes it.
 
 | Discovery | Live score |
 | --- | --- |
@@ -25,7 +29,7 @@ The label shows the current bar, so you may hear the previous mood finish after 
 
 ### Audio startup
 
-Both pages include nine recorded notes, one per instrument sound. Playback can start on your first gesture. The other 52 notes download together in the background. When available, the sampler uses closer pitches for new notes while the ones already playing ring out. The island offers a retry after five seconds if the audio device stalls.
+Both pages include nine recorded notes, one per instrument sound. Playback can start on your first gesture. The other 55 notes download together in the background. When available, the sampler uses closer pitches for new notes while the ones already playing ring out. The island offers a retry after five seconds if the audio device stalls.
 
 ## Add music to a game
 
@@ -103,8 +107,26 @@ With the dev server running on port 5173, install Chromium once with `npx playwr
 
 The [Pages workflow](.github/workflows/pages.yml) publishes the verified build on pushes to `main`. For a fork, select **GitHub Actions** as the publishing source in **Settings → Pages**.
 
+## Compare two performances
+
+The listening scripts render both revisions through Chromium's Web Audio engine. Install the browser as described above, then run these commands from the project root. The reference commit supplies the old composer, sampler, and all 61 of its recordings. The new performance uses 64, including higher cello recordings of C4, E4 and G4.
+
+```sh
+mkdir -p .qa/audio/baseline .qa/audio/originals
+git archive 698d123:src/music | tar -x -C .qa/audio/baseline
+git archive 698d123:public recordings | tar -x -C .qa/audio/originals
+node scripts/render-listening.mjs
+python3 -m venv .qa/analysis
+.qa/analysis/bin/python -m pip install numpy PyWavelets
+.qa/analysis/bin/python scripts/analyze-listening.py
+```
+
+Compare `before.wav` and `after.wav` in `.qa/audio` at matched listening levels. Both play version 71 at 72 BPM. Mystery starts at 40 seconds and Relief at 50. The last five seconds capture the decay. Use the `-cello.wav` files to hear individual bow changes, or `calm.wav` for the full 32-bar arrangement.
+
+The score labels each instrument, pitch and written duration. The [wavelet analysis](scripts/analyze-listening.py) measures the isolated cello near those pitches and compares the first 70 ms of upper-frequency energy with the following 90–160 ms. In this example, 17 unplanned short bow strokes became zero, and the median attack contrast fell from 2.31 to 0.81 dB. The two scores contain different notes. These measurements help locate sounds worth checking by ear. They cannot identify instruments in an unknown mix or establish quality on their own.
+
 ## Credits
 
 The score builds on the [GameVibing adaptive music skill](https://github.com/andeplane/gamevibing/tree/4472bdc6f9c91a31f5d1df174d7ef6fc786295b5/skills/game-music-adaptive).
 
-The 61 instrument recordings come from [Versilian Studios, VSCO 2 Community Edition](https://versilian-studios.com/vsco-community/) under [CC0](https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/LICENSE). The [sample manifest](public/recordings/index.json) lists the original files, edits and tuning.
+The 64 instrument recordings come from [Versilian Studios, VSCO 2 Community Edition](https://versilian-studios.com/vsco-community/) under [CC0](https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/LICENSE). The [sample manifest](public/recordings/index.json) lists the original files, edits and tuning.

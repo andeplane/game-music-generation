@@ -70,6 +70,10 @@ try {
     const bar = window.tides.state().live;
     return bar.id === 'mystery' && bar.position > 0 && window.hasAudio();
   });
+  assert.ok(
+    await page.evaluate(() => window.tides.state().live.bar > 0),
+    'Mood change reset the composition',
+  );
   await page.click('[data-cue="reward"]');
   await page.locator('#toast', { hasText: 'Reward' }).waitFor();
   await page.getByRole('button', { name: 'Pause' }).click();
@@ -87,6 +91,17 @@ try {
   assert.equal(await page.inputValue('#piece'), piece);
   assert.equal(await page.inputValue('#seed'), version);
   assert.equal(await page.inputValue('#blend'), '5');
+  assert.equal(await page.getAttribute('[data-mood="mystery"]', 'aria-pressed'), 'true');
+  await page.goto(new URL('?piece=return&seed=71', base).href);
+  await page.waitForFunction(() => !!window.tides);
+  assert.equal(await page.inputValue('#piece'), 'return');
+  assert.equal(await page.inputValue('#seed'), '71');
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await page.waitForFunction(() => window.tides.state()?.live?.id === 'calm' && window.hasAudio());
+  await page.goto(base);
+  await page.waitForFunction(() => !!window.tides);
+  assert.equal(await page.inputValue('#piece'), piece);
+  assert.equal(await page.inputValue('#seed'), version);
   assert.equal(await page.getAttribute('[data-mood="mystery"]', 'aria-pressed'), 'true');
   assert.deepEqual(errors, []);
   console.log('Tides player passed layout, audio, mood, cue, MIDI and preference checks.');

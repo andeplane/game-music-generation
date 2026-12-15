@@ -118,7 +118,7 @@ test('every pair of moods shares the clock, including transitions to and from si
           assert.equal(note.len * unit, edge.seconds);
         }
       }
-      assert.equal(live.bar, Number(from === to));
+      assert.equal(live.bar, 1);
       assert.equal(live.start, bars[0].start + barTime);
       assert.deepEqual(
         sounds.filter((s) => s.start === live.start && !s.cue).map((s) => s.note),
@@ -142,7 +142,10 @@ test('latest request wins until scheduling, then changes wait for the following 
   assert.equal(score.state().live?.id, 'calm');
   assert.equal(score.state().pending?.id, 'chase');
   assert.equal(score.state().pending?.seed, 313);
-  assert.equal(advance().id, 'relief');
+  assert.equal(score.state().pending?.bar, 0);
+  const relief = advance();
+  assert.equal(relief.id, 'relief');
+  assert.equal(relief.bar, 1);
   assert.deepEqual(
     bars.map((b) => b.id),
     ['calm', 'chase', 'relief'],
@@ -189,7 +192,8 @@ test('tour defaults to eight bars per mood and yields to a manual choice', () =>
   const { score, bars, advance } = rig();
   score.setTour(true);
   score.start();
-  for (let i = 0; i < tour.length * 8; i++) advance();
+  for (let i = 1; i <= tour.length * 8; i++) assert.equal(advance().bar, i);
+  assert.equal(score.state().live?.visit, 1);
   assert.deepEqual(
     bars.map((b) => b.id),
     [...tour.flatMap((id) => Array<Mood>(8).fill(id)), tour[0]],
@@ -223,12 +227,14 @@ test('live timing changes apply to the current tour section without restarting i
   assert.equal(advance().id, tour[1]);
   assert.equal(transitions[0].seconds, 5);
   assert.equal(transitions[0].from.bar, 6);
+  assert.equal(transitions[0].to.bar, 7);
   for (let i = 0; i < 3; i++) advance();
   score.setTiming({ tourBars: 9 });
-  for (let i = 4; i < 9; i++) assert.equal(advance().bar, i);
+  for (let i = 4; i < 9; i++) assert.equal(advance().bar, 7 + i);
   assert.equal(advance().id, tour[2]);
   assert.equal(transitions.length, 2);
   assert.equal(transitions[1].seconds, 5);
+  assert.equal(transitions[1].to.bar, 16);
   for (const changes of [
     { tourBars: 3 },
     { tourBars: 65 },
@@ -269,12 +275,40 @@ test('revisiting a mood gives a repeatable variation and changing seed resets vi
   score.setMood('mystery');
   assert.equal(advance().visit, 0);
   score.setMood('calm');
-  assert.equal(advance().visit, 1);
-  assert.deepEqual(bars.at(-1)?.notes, arrangement('calm', 71, 1, 1)[0]);
+  const revisit = advance();
+  assert.equal(revisit.visit, 1);
+  assert.equal(revisit.bar, 2);
+  assert.deepEqual(bars.at(-1)?.notes, compose('calm', 71, 2, 1));
   score.setSeed(72);
-  assert.equal(advance().visit, 0);
+  const changed = advance();
+  assert.equal(changed.visit, 0);
+  assert.equal(changed.bar, 0);
   assert.deepEqual(bars.at(-1)?.notes, arrangement('calm', 72, 1)[0]);
   assert.equal(transitions.at(-1)?.to.seed, 72);
+});
+
+test('quiet rests keep the phrase and visits but give the returning piece a full rotation', () => {
+  const { score, bars, advance } = rig();
+  score.setRotation(4);
+  score.start();
+  advance();
+  score.setMood('quiet');
+  for (let i = 2; i < 9; i++) {
+    assert.equal(advance().bar, i);
+    assert.deepEqual(bars.at(-1)?.notes, []);
+  }
+  score.setMood('calm');
+  const back = advance();
+  assert.equal(back.bar, 9);
+  assert.equal(back.visit, 1);
+  assert.equal(score.state().trackStart, back.position);
+  assert.deepEqual(bars.at(-1)?.notes, compose('calm', 71, 9, 1));
+  score.setTrack('reef');
+  const next = advance();
+  assert.equal(next.position, 10);
+  assert.equal(next.bar, 0);
+  assert.equal(next.visit, 0);
+  assert.deepEqual(bars.at(-1)?.notes, compose('calm', 71, 0, 0, 'reef'));
 });
 
 test('pause blocks music and cues, recovery skips a backlog, disposal stops scheduling', () => {

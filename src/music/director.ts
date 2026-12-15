@@ -28,8 +28,9 @@ export interface Bar {
   track: Track;
   id: Mood;
   seed: number;
-  /** Zero-based index in this visit to the current mood. */
+  /** Zero-based bar in the current piece and seed, continuous across moods. */
   bar: number;
+  /** Zero-based visit to this mood within the same piece and seed. */
   visit: number;
   /** Time on the audio clock, in seconds. */
   start: number;
@@ -161,17 +162,19 @@ export function director(clock: Clock, play: PlayNote, options: DirectorOptions 
     const changed = newPiece || live?.id !== want;
     if (changed) {
       routeStart = position;
-      if (newPiece || live?.id === 'quiet') {
-        trackStart = position;
-        visits.clear();
-      }
+      // Coming out of Quiet gets a full rotation interval for audible music.
+      // Its rests count toward the composition, so keep the variation history.
+      if (newPiece || live?.id === 'quiet') trackStart = position;
+      if (newPiece) visits.clear();
       visit =
         !live && Number.isSafeInteger(initialVisit) && initialVisit > 0
           ? initialVisit
           : (visits.get(want) ?? 0);
       visits.set(want, visit + 1);
     }
-    const bar = changed || !live ? 0 : live.bar + 1;
+    // Tour steps and manual changes share one phrase clock. The composer
+    // handles repeating forms and their variations using this absolute bar.
+    const bar = newPiece ? 0 : live.bar + 1;
     const notes = compose(want, desired, bar, visit, track);
     pending = { track, id: want, seed: desired, bar, visit, start: next, position };
     if (changed && live) onTransition?.({ ...live }, { ...pending }, timing.transitionSeconds);

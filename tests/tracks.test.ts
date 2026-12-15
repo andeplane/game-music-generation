@@ -83,6 +83,85 @@ test('every piece responds to mood and produces valid notes across its full form
   }
 });
 
+test('The Long Return hands the opening cello motif to the piano, then brings it home', () => {
+  const bars = arrangement('calm', seed, 32, 0, 'return');
+  const pitches = (i: number, voice: Note['voice']) =>
+    bars[i].filter((n) => n.voice === voice).map((n) => n.midi);
+
+  assert.deepEqual(pitches(0, 'cello'), [57, 58, 57]);
+  assert.deepEqual(
+    bars[0].filter((n) => n.voice === 'cello').map((n) => n.articulation),
+    ['sustain', 'legato', 'legato'],
+  );
+  assert.deepEqual(pitches(1, 'cello'), [53, 52, 50]);
+  for (const i of [0, 1]) {
+    assert.deepEqual(
+      pitches(16 + i, 'piano'),
+      pitches(i, 'cello').map((key) => key + 12),
+    );
+  }
+  assert.deepEqual(pitches(16, 'cello'), []);
+  assert.deepEqual(pitches(24, 'cello'), pitches(0, 'cello'));
+  assert.notDeepEqual(pitches(25, 'cello'), pitches(1, 'cello'));
+  assert.deepEqual(pitches(31, 'cello'), [50]);
+  assert.deepEqual(pitches(31, 'bass'), [38]);
+  assert.deepEqual(bars, arrangement('calm', seed, 32, 0, 'return'));
+});
+
+test('The Long Return breathes at every calm cadence and varies the written response', () => {
+  for (const version of [2, 71, 103]) {
+    const bars = arrangement('calm', version, 64, 1, 'return');
+    for (let i = 3; i < bars.length; i += 4) {
+      assert(bars[i].length < bars[i - 1].length, 'reduce attacks into each breath');
+      const lastRelease = Math.max(...bars[i].map((n) => n.at + n.len));
+      assert(lastRelease <= (i % 8 === 7 ? 3.1 : 3.9), 'leave time for the room to decay');
+    }
+    const cello = (i: number) => bars[i].filter((n) => n.voice === 'cello');
+    assert.deepEqual(
+      cello(0).map((n) => n.midi),
+      cello(32).map((n) => n.midi),
+    );
+    assert.notDeepEqual(
+      cello(2).map((n) => n.midi),
+      cello(34).map((n) => n.midi),
+    );
+    assert.notDeepEqual(
+      cello(0).map((n) => n.at),
+      cello(32).map((n) => n.at),
+    );
+    assert(cello(26)[0].velocity > cello(31)[0].velocity + 0.2);
+  }
+});
+
+test('The Long Return keeps the piano answer in Mystery and leaves its rests open', () => {
+  const interlude = arrangement('mystery', seed, 20, 0, 'return').slice(16);
+  assert.deepEqual(
+    interlude[0].filter((n) => n.voice === 'piano').map((n) => n.midi),
+    [69, 71, 69],
+  );
+  assert.equal(interlude.flat().filter((n) => n.voice === 'bells').length, 1);
+  assert.equal(interlude[3].filter((n) => n.voice === 'bells').length, 0);
+});
+
+test('short sung cello notes stay bowed, even in fast moods', () => {
+  for (const id of Object.keys(moods) as Mood[]) {
+    if (id === 'quiet') continue;
+    const cello = arrangement(id, seed, 32, 0, 'return')
+      .flat()
+      .filter((n) => n.voice === 'cello');
+    assert(
+      cello.some((n) => n.len < 1.12),
+      'exercise the former short-sample threshold',
+    );
+    assert(
+      cello.every((n) => n.articulation === 'legato' || n.articulation === 'sustain'),
+      id,
+    );
+  }
+  const bouncing = compose('playful', seed, 0, 0, 'shoals').filter((n) => n.voice === 'cello');
+  assert(bouncing.length && bouncing.every((n) => n.articulation === 'spiccato'));
+});
+
 function player(options: DirectorOptions) {
   const clock = { state: 'running' as const, currentTime: 0 };
   const bars: (Bar & { notes: Note[] })[] = [];
@@ -124,11 +203,12 @@ test('revisits vary the chosen piece and its source can recreate the live take',
     score.setMood('calm');
     const live = advance();
     assert.equal(live.visit, 3);
+    assert.equal(live.bar, 2);
     for (let i = 1; i < 8; i++) advance();
     const heard = bars.slice(-8).map((bar) => bar.notes);
-    assert.deepEqual(heard, arrangement('calm', seed, 8, live.visit, track));
+    assert.deepEqual(heard, arrangement('calm', seed, 10, live.visit, track).slice(2));
     const pitches = (notes: Note[][]) => notes.map((bar) => bar.map((n) => n.midi));
-    assert.notDeepEqual(pitches(heard), pitches(arrangement('calm', seed, 8, 2, track)));
+    assert.notDeepEqual(pitches(heard), pitches(arrangement('calm', seed, 10, 2, track).slice(2)));
   }
 });
 

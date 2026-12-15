@@ -146,12 +146,20 @@ function readPin() {
 
 // Draw from a shuffle cycle independent of the musical seed. Only audible
 // pieces count as heard, so canceled loads never consume a library choice.
-const favorite = readPin();
+// Audition a linked variation without displacing a pinned favorite.
+const query = new URLSearchParams(location.search);
+const sharedTrack = query.get('piece');
+const sharedSeed = query.get('seed') ?? '';
+const linkedVersion =
+  isTrack(sharedTrack) && /^\d{1,6}$/.test(sharedSeed)
+    ? { track: sharedTrack, seed: Number(sharedSeed) }
+    : undefined;
+const favorite = linkedVersion ? undefined : readPin();
 const savedHistory = readPref('history');
 let history: Track[] = Array.isArray(savedHistory) ? savedHistory.filter(isTrack) : [];
 let pinned = !!favorite;
-let track = favorite?.track ?? drawTrack(tracks, history).id;
-let seed = favorite?.seed ?? variant();
+let track = linkedVersion?.track ?? favorite?.track ?? drawTrack(tracks, history).id;
+let seed = linkedVersion?.seed ?? favorite?.seed ?? variant();
 let target: Mood = favorite?.mood ?? 'calm';
 let replayVisit = favorite?.visit ?? 0;
 let heard = false;
@@ -171,7 +179,9 @@ function reflectPiece() {
 }
 reflectPiece();
 
+let protectFavorite = !!linkedVersion;
 function keep(mood = target) {
+  if (protectFavorite) return;
   savePref('pin', pinned ? { track, seed, mood, visit: replayVisit } : null);
 }
 
@@ -194,8 +204,11 @@ function requestPiece(id: Track, version: number) {
   draw();
 }
 
+let scheduledMood: Mood | undefined;
 function saveBar(bar: Bar) {
-  if (bar.bar !== 0) return;
+  // A new mood can start anywhere within the piece.
+  if (bar.bar !== 0 && scheduledMood === bar.id) return;
+  scheduledMood = bar.id;
   if (track !== bar.track || seed !== bar.seed) {
     track = bar.track;
     seed = bar.seed;
@@ -233,6 +246,7 @@ view.skip.onclick = () => {
   void start();
 };
 view.pin.onclick = () => {
+  protectFavorite = false;
   pinned = !pinned;
   music?.setRotation(rotation());
   keep();

@@ -13,7 +13,7 @@ function instrumentPack(): Plugin {
   const first = new Set([
     'bass-36.mp3',
     'bells-79.mp3',
-    'cello-47.mp3',
+    'cello-53.mp3',
     'drums-36.mp3',
     'harp-65.mp3',
     'piano-60.mp3',

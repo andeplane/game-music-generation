@@ -89,6 +89,24 @@
       "original": "Strings/Cello Section/susvib/susvib_A2_v1_1.wav"
     },
     {
+      "voice": "cello",
+      "root": 60.01,
+      "file": "cello-60.mp3",
+      "original": "Strings/Cello Section/susvib/susvib_C3_v1_1.wav"
+    },
+    {
+      "voice": "cello",
+      "root": 63.96,
+      "file": "cello-64.mp3",
+      "original": "Strings/Cello Section/susvib/susvib_E3_v1_1.wav"
+    },
+    {
+      "voice": "cello",
+      "root": 67.01,
+      "file": "cello-67.mp3",
+      "original": "Strings/Cello Section/susvib/susvib_G3_v1_1.wav"
+    },
+    {
       "voice": "drums",
       "root": 36,
       "file": "drums-36.mp3",
