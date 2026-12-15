@@ -15,9 +15,12 @@ import {
 import { initialLook, looks, type Look } from './looks';
 import { buildWorld } from './world';
 import { atmosphere } from './sky';
-import { createChest, createEnemy, createHero, createFirstPersonSword } from './models';
+import { createChest, createHero, createFirstPersonSword } from './models';
 import { element, guideButtons, announce, music, canvas } from './hud';
 import { controls } from './controls';
+import { Swing, selectTarget } from './melee';
+import { guard, stagger, windup } from './guard';
+import { createImpacts } from './impacts';
 import './style.css';
 
 const context = canvas.getContext('webgl2', { antialias: true, alpha: false });
@@ -46,24 +49,16 @@ let scene = new T.Scene();
 let world: ReturnType<typeof buildWorld>, sky: ReturnType<typeof atmosphere>;
 const hero = createHero(),
   chest = createChest();
-const enemies = [
-  [11, 11],
-  [13, 14],
-  [10, 14],
-].map(([x, z], i) => ({
-  ...createEnemy(),
-  home: { x, z },
-  x,
-  z,
-  hit: 0,
-  health: 2,
-  id: i,
-}));
+const enemies = [guard(11, 12, 0), guard(9.3, 12, 1), guard(12.7, 12, 2)];
+const impacts = createImpacts();
+const swing = new Swing();
+const reticle = element('reticle');
+let groveYaw = 0;
 const actors = new T.Group();
 const treasure = landmarks.chest;
 chest.root.position.set(treasure.x, height(treasure.x, treasure.z), treasure.z);
 chest.root.rotation.y = 1;
-actors.add(hero.root, chest.root, ...enemies.map((e) => e.root));
+actors.add(impacts.root, hero.root, chest.root, ...enemies.map((e) => e.root));
 const shadowGeometry = new T.CircleGeometry(1, 16).rotateX(-Math.PI / 2);
 const shadowMat = new T.MeshBasicMaterial({
   transparent: true,
@@ -122,7 +117,7 @@ let yaw = 0,
   walking = 0,
   alt = height(spawn.x, spawn.z);
 let clock = 0,
-  swing = 0,
+  hitStop = 0,
   hearts = 3,
   invulnerable = 0,
   respawn = 0,
@@ -139,12 +134,15 @@ const guide = guideButtons((site) => {
     return;
   }
   // Stand in front of the chest, facing the lid.
+  if (site === 'grove') groveYaw = heroPos.z < landmarks.grove.z ? Math.PI : 0;
   const end =
-    site === 'summit'
-      ? { x: -0.6, z: -30.2 }
-      : site === 'chest'
-        ? { x: treasure.x + 1.4, z: treasure.z + 0.8 }
-        : landmarks[site];
+    site === 'grove'
+      ? { x: landmarks.grove.x, z: landmarks.grove.z + 3.18 * Math.cos(groveYaw) }
+      : site === 'summit'
+        ? { x: -0.6, z: -30.2 }
+        : site === 'chest'
+          ? { x: treasure.x + 1.4, z: treasure.z + 0.8 }
+          : landmarks[site];
   const path = pathTo(heroPos, end, world.pass);
   if (!path.length) {
     announce('Step onto the trail and try again');
@@ -179,18 +177,39 @@ function discover(site: Site) {
 function aim(from: number, to: number, rate: number) {
   return from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * rate;
 }
+function guardPitch(e: Point) {
+  const d = dist(e, heroPos);
+  return Math.atan2(0.83 + height(heroPos.x, heroPos.z) - height(e.x, e.z), Math.max(d, 1.86));
+}
+function target() {
+  return selectTarget(heroPos, yaw, firstPerson ? tilt : undefined, enemies, height, world.pass);
+}
 function attack() {
-  if (swing > 0) return;
-  swing = 0.49;
-  for (const e of enemies) {
-    const d = dist(e, heroPos);
-    if (e.health <= 0 || d > 2.65) continue;
-    facing = Math.atan2(heroPos.x - e.x, heroPos.z - e.z);
-    e.hit = 0.27;
-    e.health--;
-    e.x -= Math.sin(facing) * 0.7;
-    e.z -= Math.cos(facing) * 0.7;
-  }
+  swing.press();
+}
+function beginCut() {
+  const e = target();
+  facing = !firstPerson && e ? Math.atan2(heroPos.x - e.x, heroPos.z - e.z) : yaw;
+}
+function strike() {
+  const e = target();
+  if (!e) return;
+  const d = dist(e, heroPos);
+  const dx = (e.x - heroPos.x) / d,
+    dz = (e.z - heroPos.z) / d;
+  e.hit = stagger;
+  e.charge = 0;
+  e.health--;
+  e.spin = swing.reverse ? -1 : 1;
+  e.dx = dx * (e.health ? 0.96 : 1.54);
+  e.dz = dz * (e.health ? 0.96 : 1.54);
+  impacts.burst(
+    new T.Vector3(e.x - dx * 0.28, height(e.x, e.z) + 0.65, e.z - dz * 0.28),
+    !e.health,
+    swing.reverse,
+  );
+  hitStop = e.health ? 0.06 : 0.085;
+  reticle.classList.add('hit');
   if (!respawn && enemies.every((e) => !e.health)) {
     respawn = clock + 30;
     escaped = clock + 8;
@@ -208,6 +227,11 @@ const input = controls(
   },
   (active) => {
     firstPerson = active;
+    if (active && dist(heroPos, landmarks.grove) < 6 && !respawn) {
+      // Frame a nearby guard on entry, even on the downhill side of the path.
+      const e = target();
+      if (e) tilt = guardPitch(e);
+    }
     if (!active) {
       tilt = clamp(tilt, -0.2, 0.68);
       facing = yaw;
@@ -227,6 +251,10 @@ function walk(dt: number) {
       const reached = destination;
       stopWalk();
       arrival = reached;
+      if (reached === 'grove') {
+        yaw = facing = groveYaw;
+        tilt = firstPerson ? guardPitch(enemies[0]) : 0.56;
+      }
     } else {
       dx = waypoints[0].x - heroPos.x;
       dz = waypoints[0].z - heroPos.z;
@@ -236,7 +264,7 @@ function walk(dt: number) {
   if (mag > 0.04) {
     const angle = Math.atan2(-dx, -dz);
     if (destination) yaw = aim(yaw, angle, 1 - Math.exp(-dt * 3));
-    if (!swing) facing = aim(facing, angle, 1 - Math.exp(-dt * 16));
+    if (!swing.active) facing = aim(facing, angle, 1 - Math.exp(-dt * 16));
     const scale = destination ? Math.min(step / mag, 1) : step / Math.max(1, mag);
     const x = heroPos.x + dx * scale,
       z = heroPos.z + dz * scale;
@@ -275,23 +303,49 @@ function combat(dt: number) {
   }
   let danger = Infinity;
   for (const e of enemies) {
-    e.hit = Math.max(0, e.hit - dt);
-    e.root.visible = e.health > 0 || e.hit > 0;
-    if (!e.root.visible) continue;
-    const d = dist(e, heroPos),
-      alert = range < 7.3 && e.health > 0;
+    const d = dist(e, heroPos);
+    const alert = range < 7.3 && e.health > 0 && destination !== 'grove';
     if (alert) danger = Math.min(danger, d);
-    const target = alert ? heroPos : e.home;
-    const a = Math.atan2(e.x - target.x, e.z - target.z);
-    if (dist(e, target) > (alert ? 1.16 : 0.2) && !e.hit) {
-      e.x -= Math.sin(a) * dt * (alert ? 1.45 : 2.1);
-      e.z -= Math.cos(a) * dt * (alert ? 1.45 : 2.1);
+    if (e.hit > 0) {
+      // Start from the compressed pose and ease back under their own weight.
+      const before = e.hit / stagger;
+      e.hit = Math.max(0, e.hit - dt);
+      const delta = before ** 3 - (e.hit / stagger) ** 3;
+      const x = e.x + delta * e.dx,
+        z = e.z + delta * e.dz;
+      if (world.pass(x, z)) {
+        e.x = x;
+        e.z = z;
+      }
+      e.draw(clock, heroPos, false);
+      continue;
     }
-    e.root.position.set(e.x, height(e.x, e.z), e.z);
-    e.root.rotation.y = a;
-    e.root.scale.setScalar(e.health ? 1 : e.hit / 0.27);
-    e.animate(clock + e.id * 0.45, alert ? 1 : 0, e.hit / 0.27);
-    if (alert && d < 1.45 && clock > invulnerable && e.health && !e.hit) {
+    if (!e.health) continue;
+    const goal = alert ? heroPos : e.home;
+    const a = Math.atan2(e.x - goal.x, e.z - goal.z);
+    const step = Math.min(dt * (alert ? 1.65 : 2.1), Math.max(0, dist(e, goal) - (alert ? 1.86 : 0)));
+    let x = e.x - Math.sin(a) * step,
+      z = e.z - Math.cos(a) * step;
+    if (alert)
+      for (const other of enemies) {
+        if (other === e || !other.health) continue;
+        const gap = dist(e, other);
+        if (gap < 1.15 && gap > 0.001) {
+          const push = ((1.15 - gap) * dt * 8) / gap;
+          x += push * (e.x - other.x);
+          z += push * (e.z - other.z);
+        }
+      }
+    if (world.pass(x, z)) {
+      e.x = x;
+      e.z = z;
+    }
+    // A crouch precedes the hop. Retreating avoids it and striking interrupts it.
+    if (!alert || clock < invulnerable || d > 2.35) e.charge = 0;
+    else if (d <= 2.05 || e.charge) e.charge += dt;
+    e.draw(clock, heroPos, step > 0.001);
+    if (e.charge >= windup) {
+      e.charge = 0;
       invulnerable = clock + 5;
       hearts--;
       if (hearts === 0) {
@@ -365,7 +419,8 @@ function score(danger: number) {
   }
 }
 
-let distance = 5.6;
+let distance = 5.6,
+  combatView = 0;
 function follow(dt: number) {
   const { x, z } = heroPos;
   const ground = height(x, z);
@@ -384,21 +439,27 @@ function follow(dt: number) {
       beach: [2.59, 0.27],
       chest: [0.72, 0.24],
       cave: [0, 0.115],
-      grove: [Math.PI, 0.35],
+      grove: [groveYaw, 0.56],
     };
     const [angle, pitch] = viewing[arrival];
     const rate = 1 - Math.exp(-dt * 3);
     yaw = aim(yaw, angle, rate);
     tilt = aim(tilt, pitch, rate);
-    if (!swing) facing = aim(facing, angle, rate);
+    if (!swing.active) facing = aim(facing, angle, rate);
   }
   const dx = Math.sin(yaw),
     dz = Math.cos(yaw);
-  let allowed = inCave(x, z) ? 4.15 : 5.6;
+  // Swing the camera over the shoulder so the hero doesn't cover the guard.
+  const fighting = dist(heroPos, landmarks.grove) < 6.6 && !respawn;
+  combatView += (Number(fighting) - combatView) * (1 - Math.exp(-dt * 5));
+  const angle = yaw - 0.62 * combatView;
+  const backX = Math.sin(angle),
+    backZ = Math.cos(angle);
+  let allowed = inCave(x, z) ? 4.15 : 5.6 - 1.38 * combatView;
   let slope = Math.tan(tilt);
   for (let d = 0.4; d <= allowed; d += 0.18) {
-    const px = x + dx * d,
-      pz = z + dz * d;
+    const px = x + backX * d,
+      pz = z + backZ * d;
     const wall = px > 3.3 && px < 16.7 && pz < -2 && pz > -15.5 && !walkable(px, pz);
     const trunk = world.trees.some(
       (tree) => Math.abs(tree.x - px) < 1.05 && dist(tree, { x: px, z: pz }) < 0.92,
@@ -412,20 +473,27 @@ function follow(dt: number) {
   distance = Math.min(allowed, distance + dt * 6);
   const lift = distance < 1.5 ? 1.65 : 1.27;
   const py = alt + lift + distance * slope;
-  const cx = x + distance * dx,
-    cz = z + distance * dz;
+  const cx = x + distance * backX,
+    cz = z + distance * backZ;
   camera.position.set(cx, Math.max(height(cx, cz) + 0.45, py), cz);
-  camera.lookAt(x, alt + lift, z);
+  const focus = 0.95 * combatView;
+  camera.lookAt(x - dx * focus, alt + lift - 0.45 * focus, z - dz * focus);
   hero.root.visible = distance > 1.36;
   hero.root.position.set(x, ground, z);
   hero.root.rotation.y = facing;
   shadow.position.set(x, ground + 0.044, z);
 }
 function advance(dt: number) {
+  if (hitStop > 0) {
+    hitStop -= dt;
+    return;
+  }
   clock += dt;
-  swing = Math.max(0, swing - dt);
   walk(dt);
-  const danger = combat(dt);
+  if (swing.active && swing.progress === 0) beginCut();
+  if (swing.advance(dt)) strike();
+  if (!swing.active || swing.progress > 0.73) reticle.classList.remove('hit');
+  const danger = combat(hitStop > 0 ? 0 : dt);
   score(danger);
   if (found.has('chest')) open = clamp(open + dt * 1.8);
 }
@@ -433,11 +501,17 @@ let last = performance.now();
 function render(now: number) {
   const dt = clamp((now - last) * 0.001, 0, 0.25);
   last = now;
-  for (let remaining = dt; remaining > 0; remaining -= 1 / 60) advance(Math.min(remaining, 1 / 60));
+  for (let remaining = dt; remaining > 0; remaining -= 1 / 60) {
+    const held = hitStop > 0;
+    advance(Math.min(remaining, 1 / 60));
+    // Never skip the visible impact pose, even on a long frame.
+    if (!held && hitStop > 0) break;
+  }
   follow(dt);
-  const progress = swing ? 1 - swing / 0.49 : 0;
-  if (firstPerson) sword.animate(clock, walking, progress, camera.aspect);
-  else hero.animate(clock, walking, progress);
+  if (firstPerson) sword.animate(clock, walking, swing.progress, camera.aspect, swing.reverse);
+  else hero.animate(clock, walking, swing.progress, swing.reverse);
+  for (const enemy of enemies) enemy.updateBar(camera);
+  impacts.update(dt, camera);
   chest.animate(clock, open);
   sky(camera, clock);
   world.flag(clock);

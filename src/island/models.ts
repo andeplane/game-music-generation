@@ -444,6 +444,97 @@ function makeArm(parent: THREE.Group, side: number) {
   return { shoulder, elbow };
 }
 
+// Both views use the same beat. The wrist accelerates through contact at
+// 0.38, coasts to the end of the cut, then settles back into the walk cycle.
+class SwordStroke {
+  private start = 0;
+  private hit = 0;
+  private end = 0;
+  private idle = 1;
+  returnDip = 0;
+
+  at(t: number) {
+    const smooth = THREE.MathUtils.smoothstep;
+    const wind = smooth(t, 0, 0.21);
+    const pass = smooth(t, 0.21, 0.55);
+    const recover = smooth(t, 0.55, 1);
+    const active = wind - recover;
+    // Interpolate a quadratic through all three poses, including the middle.
+    this.idle = 1 - active;
+    this.hit = active * 4 * pass * (1 - pass);
+    this.start = active * (1 - pass) - this.hit * 0.5;
+    this.end = active * pass - this.hit * 0.5;
+    this.returnDip = Math.sin(pi * recover);
+  }
+
+  mix(rest: number, wind: number, contact: number, follow: number) {
+    return rest * this.idle + wind * this.start + contact * this.hit + follow * this.end;
+  }
+}
+
+// Resample the exact blade axis, even on a slow frame or during a hit pause.
+// Several rows of vertex alpha give the ribbon a bright rim and a soft wake.
+function makeSwordSweep(
+  parent: THREE.Group,
+  sample: (progress: number, hand: THREE.Vector3, axis: THREE.Vector3) => void,
+) {
+  const hand = new V();
+  const axis = new V();
+  const rows = 18;
+  const profile = [0, 0.042, 0.105, 0.27, 0.65, 1];
+  const opacity = [0, 0.91, 0.63, 0.29, 0.1, 0];
+  const colors = [ice, 0xf2ffff, 0xb6ffff, 0x68eafa, 0x68bcef, 0x4085e9];
+  const n = profile.length;
+  const points = new THREE.BufferAttribute(new Float32Array((rows + 1) * n * 3), 3);
+  points.setUsage(THREE.DynamicDrawUsage);
+  const tint: number[] = [];
+  const indices: number[] = [];
+  for (let i = 0; i <= rows; i++) {
+    for (let j = 0; j < n; j++) {
+      const color = new THREE.Color(colors[j]);
+      tint.push(color.r, color.g, color.b, opacity[j] * (1 - i / rows) ** 0.72);
+      if (i === rows || j === n - 1) continue;
+      const p = i * n + j;
+      indices.push(p, p + 1, p + n, p + 1, p + n + 1, p + n);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', points);
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(tint, 4));
+  geo.setIndex(indices);
+  const paint = new THREE.MeshBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  paint.forceSinglePass = true;
+  const sweep = new THREE.Mesh(geo, paint);
+  sweep.frustumCulled = false;
+  parent.add(sweep);
+
+  return (progress: number) => {
+    sweep.visible = progress > 0.21 && progress < 0.65;
+    if (!sweep.visible) {
+      sample(progress, hand, axis);
+      return;
+    }
+    const smooth = THREE.MathUtils.smoothstep;
+    paint.opacity = smooth(progress, 0.21, 0.315) * (1 - smooth(progress, 0.49, 0.65));
+    // Oldest first so the final sample also poses the visible character.
+    for (let i = rows; i >= 0; i--) {
+      const u = i / rows;
+      sample(progress - u * Math.min(0.207, progress - 0.21), hand, axis);
+      const width = 0.61 * (1 - u) ** 0.76;
+      for (let j = 0; j < n; j++) {
+        const r = 0.905 - width * profile[j];
+        points.setXYZ(i * n + j, hand.x + r * axis.x, hand.y + r * axis.y, hand.z + r * axis.z);
+      }
+    }
+    points.needsUpdate = true;
+  };
+}
+
 export function createHero() {
   const root = new THREE.Group();
   const body = joint(root, 0, 0.625);
@@ -530,72 +621,84 @@ export function createHero() {
   const legs = sides.map((side) => makeLeg(root, side));
   const arms = sides.map((side) => makeArm(body, side));
   const blade = makeBlade(body);
-  const up = new V(0, 1, 0),
-    vector = new V();
-  const slash = new Facets();
-  for (let i = 0; i < 17; i++) {
-    const p = (u: number, r: number) =>
-      new V(0.18 + Math.sin(u) * r, 0.443 + 0.19 * Math.sin(u), -0.08 - Math.cos(u) * r);
-    const a = 1.41 - i * 0.132,
-      b = a - 0.132;
-    slash.quad(
-      0xafffe7,
-      p(a, 1.15),
-      p(a, 1.15 - 0.175 * Math.sin((pi * i) / 17)),
-      p(b, 1.15 - 0.175 * Math.sin((pi * (i + 1)) / 17)),
-      p(b, 1.15),
-    );
-  }
-  const trailPaint = new THREE.MeshBasicMaterial({
-    vertexColors: true,
-    side: THREE.DoubleSide,
-    transparent: true,
-    depthWrite: false,
-  });
-  const trail = slash.build(body, trailPaint);
-  function animate(time: number, walk: number, attack: number) {
-    const stride = THREE.MathUtils.clamp(walk, 0, 1),
-      t = time * 10.45;
-    const step = Math.sin(t) * stride;
-    const swing = Math.sin(pi * attack);
-    const slashPhase = THREE.MathUtils.smoothstep(attack, 0.21, 0.81);
-    const turn = swing * (slashPhase - 0.25);
+  const up = new V(0, 1, 0);
+  const inverse = new THREE.Quaternion();
+  const stroke = new SwordStroke();
+  let step = 0,
+    stride = 0,
+    breath = 0,
+    reverse = false;
+
+  const mix = (rest: number, right: number, center: number, left: number) =>
+    reverse ? stroke.mix(rest, left, center, right) : stroke.mix(rest, right, center, left);
+
+  const sweep = makeSwordSweep(root, (progress, hand, axis) => {
+    stroke.at(progress);
+    const yaw = mix(-0.154 * step, -0.53, 0.19, 0.86);
     const height = 0.626 - 0.052 * step * step;
-    body.position.y = height + 0.007 * Math.sin(time * 2.8) * (1 - stride);
-    body.rotation.set(0.132 * stride + 0.12 * swing, -0.154 * step + turn * 0.91, -0.036 * step, 'YXZ');
-    head.rotation.set(
-      -stride * 0.12 + 0.036 * Math.sin(time * 2.8),
-      0.08 * step - 0.56 * turn + 0.058 * Math.sin(time * 1.31),
-      0.032 * step,
+    body.position.set(
+      mix(0, 0.038, -0.016, -0.063),
+      height + mix(0.007 * breath * (1 - stride), -0.027, -0.058, -0.072),
+      mix(0, 0.034, -0.131, -0.064),
     );
-    pack.rotation.z = 0.036 * Math.cos(t) * stride;
-    for (const tail of tails) tail(time, stride);
-    for (let i = 0; i < 2; i++) {
-      const s = sides[i],
-        { shoulder, elbow } = arms[i];
-      legs[i](t, stride, height);
-      shoulder.rotation.set(
-        -0.13 - s * step * 0.61 * (1 - swing) + s * swing * 1.36,
-        s * turn * 0.46,
-        s * (0.26 + 0.04 * Math.sin(time * 2.8) + 0.22 * swing),
-        'YXZ',
-      );
-      elbow.rotation.x = 0.42 + 0.47 * stride + 0.21 * swing;
-    }
-    const hand = arms[1];
+    body.rotation.set(
+      mix(0.132 * stride, -0.066, 0.224, 0.171),
+      yaw,
+      mix(-0.036 * step, 0.126, -0.036, -0.164),
+      'YXZ',
+    );
+
+    const { shoulder, elbow } = arms[1];
+    shoulder.rotation.set(
+      mix(-0.13 - step * 0.61, 1.31, 1.196, 0.97),
+      mix(0, -0.416, 0.281, 0.82),
+      mix(0.26 + 0.04 * breath, 0.58, 0.13, -0.19),
+      'YXZ',
+    );
+    elbow.rotation.x = mix(0.42 + 0.47 * stride, 0.87, 0.225, 0.61);
     blade.position
       .set(0, -0.202, 0)
-      .applyQuaternion(hand.elbow.quaternion)
-      .add(hand.elbow.position)
-      .applyQuaternion(hand.shoulder.quaternion)
-      .add(hand.shoulder.position);
-    const angle = 1.17 - 0.13 * step + swing * (0.53 - 2.79 * slashPhase);
-    const tilt = 0.36 + 0.06 * Math.sin(time * 2.6) + swing * (0.44 - 1.14 * slashPhase);
-    vector.set(Math.sin(angle), tilt, -Math.cos(angle)).normalize();
-    blade.quaternion.setFromUnitVectors(up, vector);
-    trail.visible = attack > 0.19 && attack < 0.89;
-    trail.rotation.y = (slashPhase - 0.47) * 0.71;
-    trailPaint.opacity = 0.64 * Math.sin(pi * slashPhase);
+      .applyQuaternion(elbow.quaternion)
+      .add(elbow.position)
+      .applyQuaternion(shoulder.quaternion)
+      .add(shoulder.position);
+
+    // Evaluate the ribbon in hero space, independent of the rotating torso.
+    hand.copy(blade.position).applyQuaternion(body.quaternion).add(body.position);
+    const elevation = mix(0.335 + 0.05 * breath, 0.71, reverse ? 0.152 : 0.08, -0.42);
+    const reach = Math.cos(elevation);
+    const contact = Math.asin(THREE.MathUtils.clamp(-hand.x / (0.59 * reach), -1, 1));
+    const angle = mix(1.17 - 0.13 * step + yaw, 1.54, contact, -1.48);
+    axis.set(Math.sin(angle) * reach, Math.sin(elevation), -Math.cos(angle) * reach);
+    inverse.copy(body.quaternion).invert();
+    blade.quaternion.setFromUnitVectors(up, axis).premultiply(inverse);
+    blade.rotateY(mix(0, -0.41, reverse ? 0.51 : -0.51, 0.24));
+  });
+
+  function animate(time: number, walk: number, attack: number, reverseSwing = false) {
+    const t = time * 10.45;
+    stride = THREE.MathUtils.clamp(walk, 0, 1);
+    step = Math.sin(t) * stride;
+    breath = Math.sin(time * 2.8);
+    reverse = reverseSwing;
+    sweep(attack);
+    const turn = body.rotation.y + 0.154 * step;
+    head.rotation.set(
+      -body.rotation.x * 0.88 + 0.036 * breath,
+      0.08 * step - 0.74 * turn + 0.058 * Math.sin(time * 1.31),
+      0.032 * step - 0.42 * body.rotation.z,
+    );
+    pack.rotation.z = 0.036 * Math.cos(t) * stride - 0.099 * turn;
+    for (const tail of tails) tail(time, stride);
+    for (const leg of legs) leg(t, stride, Math.min(body.position.y, 0.626));
+    const { shoulder, elbow } = arms[0];
+    shoulder.rotation.set(
+      stroke.mix(-0.13 + step * 0.61, 0.11, -0.82, -0.32) - 0.47 * turn,
+      -0.23 * turn,
+      stroke.mix(-0.26 - 0.04 * breath, -0.53, -0.72, -0.47),
+      'YXZ',
+    );
+    elbow.rotation.x = stroke.mix(0.42 + 0.47 * stride, 0.85, 0.43, 0.68);
   }
   animate(0, 0, 0);
   return { root, animate };
@@ -652,7 +755,9 @@ export function createEnemy() {
     f.rod(0xb3d342, [s * 0.234, 0.121, -0.365], [s * 0.009, 0.076, -0.409], 0.044, 0.03, 5);
   }
   f.oval(mint, [0, 0.206, -0.404], [0.089, 0.117, 0.055]);
-  f.build(body);
+  const coat = solid.clone();
+  coat.emissive.set('#ffac54');
+  f.build(body, coat);
   const eyeGroup = joint(body, 0, -0.048, -0.383);
   const eyes = new Facets();
   for (const s of sides) {
@@ -673,28 +778,40 @@ export function createEnemy() {
       8,
     );
     for (const toe of sides) shoe.oval(0x426364, [0.048 * toe, 0.093, -0.178], [0.057, 0.052, 0.069]);
-    shoe.build(foot);
+    shoe.build(foot, coat);
     return foot;
   });
-  function animate(time: number, walk: number, hit: number) {
+  function animate(time: number, walk: number, hit: number, direction = 1, crouch = 0) {
     const beat = time * 10;
-    const bounce = Math.sin(time * 3.4) * 0.013 + walk * Math.abs(Math.cos(beat)) * 0.064;
-    body.position.set(0, 0.52 + bounce, hit * 0.103);
-    body.rotation.set(
-      -hit * 0.38,
-      -0.19 * Math.sin(beat) * walk,
-      0.12 * walk * Math.sin(beat) + hit * 0.246,
+    const bounce = (Math.sin(time * 3.4) * 0.013 + walk * Math.abs(Math.cos(beat)) * 0.064) * (1 - hit);
+    const bend = direction * hit;
+    // The coat belongs to this one creature. Its neighbors keep their own colors.
+    coat.emissiveIntensity = THREE.MathUtils.smoothstep(hit, 0.32, 0.98) * 0.81 + crouch * 0.26;
+    body.position.set(
+      -bend * 0.14,
+      0.52 + bounce - hit * 0.055 - crouch * 0.13,
+      hit * 0.15 - crouch * 0.075,
     );
-    body.scale.set(1 + 0.133 * hit, 1 - 0.205 * hit + bounce * 0.4, 1 + 0.093 * hit);
-    eyeGroup.scale.y = (1 - 0.833 * Math.max(0, Math.sin(time * 1.8)) ** 80) * (1 + hit * 0.6);
+    body.rotation.set(
+      hit * 0.53 - crouch * 0.32,
+      -0.19 * Math.sin(beat) * walk + bend * 0.38,
+      0.12 * walk * Math.sin(beat) + bend * 0.56,
+    );
+    body.scale.set(
+      1 + 0.18 * hit + crouch * 0.12,
+      1 - 0.32 * hit + bounce * 0.4 - 0.21 * crouch,
+      1 + 0.14 * hit,
+    );
+    const blink = Math.max(0, Math.sin(time * 1.8)) ** 80;
+    eyeGroup.scale.set(1 + 0.2 * hit, hit > 0.06 ? 0.14 : 1 - 0.833 * blink + 0.35 * crouch, 1);
     for (let i = 0; i < 2; i++) {
       const step = walk * Math.sin(beat) * sides[i];
       feet[i].position.set(
-        0.202 * sides[i],
-        0.11 * Math.max(0, walk * Math.cos(beat) * sides[i]),
-        -0.111 * step,
+        (0.202 + 0.105 * hit) * sides[i],
+        0.11 * Math.max(0, walk * Math.cos(beat) * sides[i]) + 0.13 * hit,
+        -0.111 * step - hit * 0.1,
       );
-      feet[i].rotation.x = 0.2 * step;
+      feet[i].rotation.x = 0.2 * step + hit * 0.84;
     }
   }
   animate(0, 0, 0);
@@ -839,78 +956,57 @@ export function createFirstPersonSword() {
   ]);
   arm.build(sleeve);
 
-  const up = new V(0, 1, 0),
-    armAxis = new V(),
-    tip = new V();
-  const pose = new THREE.Group();
-  const smooth = THREE.MathUtils.smoothstep;
-  // Sample the same motion for the wrist and the fading edge behind it.
-  function sample(t: number, width: number, sway: number, bob: number) {
-    const raise = smooth(t, 0, 0.24);
-    const cut = smooth(t, 0.21, 0.64);
-    const settle = smooth(t, 0.64, 1);
-    const windup = raise - cut;
-    const finish = cut - settle;
-    const lunge = Math.sin(pi * cut);
-    pose.position.set(
-      (0.341 + 0.037 * windup - 0.421 * finish) * width + sway,
-      -0.399 + 0.123 * windup + 0.162 * lunge + 0.053 * finish + bob,
-      -0.83 + 0.035 * windup - 0.215 * lunge - 0.084 * finish,
-    );
-    pose.rotation.set(
-      -0.826 + 0.344 * windup + 0.132 * lunge + 0.245 * finish,
-      -0.21 + 0.65 * lunge,
-      0.16 - 0.58 * windup + 1.58 * finish + sway,
-      'ZXY',
-    );
-  }
+  const up = new V(0, 1, 0);
+  const armAxis = new V();
+  const stroke = new SwordStroke();
+  let width = 1,
+    sway = 0,
+    bob = 0,
+    reverse = false;
 
-  const trailGeometry = new THREE.BufferGeometry();
-  const steps = 12;
-  const strip = new THREE.BufferAttribute(new Float32Array((steps + 1) * 6), 3);
-  const indices: number[] = [];
-  for (let i = 0; i < steps * 2; i += 2) indices.push(i, i + 1, i + 2, i + 2, i + 1, i + 3);
-  trailGeometry.setAttribute('position', strip);
-  trailGeometry.setIndex(indices);
-  const trail = new THREE.Mesh(
-    trailGeometry,
-    new THREE.MeshBasicMaterial({
-      color: ice,
-      transparent: true,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    }),
-  );
-  trail.frustumCulled = false;
-  root.add(trail);
+  const sweep = makeSwordSweep(root, (progress, hand, axis) => {
+    stroke.at(progress);
+    const dip = stroke.returnDip;
+    const x = reverse ? 0.16 : 0.174;
+    const y = reverse ? -0.218 : -0.279;
+    const radius = 0.599;
+    hand.set(
+      stroke.mix(
+        0.341 * width + sway,
+        (reverse ? 0.028 : 0.377) * width,
+        x * width,
+        (reverse ? 0.359 : -0.13) * width,
+      ) +
+        dip * 0.061,
+      stroke.mix(-0.399 + bob, reverse ? -0.409 : -0.118, y, reverse ? -0.171 : -0.445) - dip * 0.069,
+      stroke.mix(-0.83, reverse ? -0.79 : -0.762, -1.016, -0.882) + dip * 0.056,
+    );
+    // Aim a point on the blade through the reticle at contact on every aspect.
+    const pitchAtHit = Math.asin(-y / radius);
+    const yawAtHit = Math.asin((-x * width) / (radius * Math.cos(pitchAtHit)));
+    const yaw = stroke.mix(-0.143 + sway, reverse ? -1.43 : 0.552, yawAtHit, reverse ? 1.11 : -1.492);
+    const pitch =
+      stroke.mix(0.722 + bob, reverse ? -0.056 : 0.997, pitchAtHit, reverse ? 0.783 : -0.193) -
+      dip * 0.144;
+    axis.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
+    grip.position.copy(hand);
+    grip.quaternion.setFromUnitVectors(up, axis);
+    grip.rotateY(
+      stroke.mix(-0.235, reverse ? 0.42 : -0.59, reverse ? 0.315 : -0.315, reverse ? -0.6 : 0.58) +
+        0.277 * dip,
+    );
+  });
 
-  function animate(time: number, walk: number, attack: number, aspect: number) {
-    const width = Math.min(aspect, 2.25);
-    const sway = Math.sin(time * 10.45) * walk * 0.019 + Math.sin(time * 1.58) * 0.006;
-    const bob = Math.cos(time * 20.9) * walk * 0.012 + Math.sin(time * 2.8) * 0.008;
-    sample(attack, width, sway, bob);
-    grip.position.copy(pose.position);
-    grip.quaternion.copy(pose.quaternion);
+  function animate(time: number, walk: number, attack: number, aspect: number, reverseSwing = false) {
+    width = Math.min(aspect, 2.25);
+    sway = Math.sin(time * 10.45) * walk * 0.019 + Math.sin(time * 1.58) * 0.006;
+    bob = Math.cos(time * 20.9) * walk * 0.012 + Math.sin(time * 2.8) * 0.008;
+    reverse = reverseSwing;
+    sweep(attack);
     sleeve.position.set(0.049, -0.014, 0.026).applyQuaternion(grip.quaternion).add(grip.position);
     armAxis.set(0.49 * width, -0.65, -0.48).sub(sleeve.position);
     sleeve.scale.y = armAxis.length();
     sleeve.quaternion.setFromUnitVectors(up, armAxis.normalize());
-
-    trail.visible = attack > 0.22 && attack < 0.74;
-    if (!trail.visible) return;
-    trail.material.opacity = 0.42 * Math.sin((pi * (attack - 0.22)) / 0.52);
-    for (let i = 0; i <= steps; i++) {
-      const u = i / steps;
-      sample(Math.max(0.21, attack - 0.144 * u), width, sway, bob);
-      for (let j = 0; j < 2; j++) {
-        tip
-          .set(0, 0.894 - j * 0.146 * (1 - u), 0)
-          .applyQuaternion(pose.quaternion)
-          .add(pose.position);
-        strip.setXYZ(i * 2 + j, tip.x, tip.y, tip.z);
-      }
-    }
-    strip.needsUpdate = true;
   }
   animate(0, 0, 0, 16 / 9);
   return { root, animate };
