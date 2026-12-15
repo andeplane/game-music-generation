@@ -795,3 +795,123 @@ export function createChest() {
   animate(0, 0);
   return { root, animate };
 }
+
+/** View model for a separate 65° vertical field of view, looking down -Z. */
+export function createFirstPersonSword() {
+  const root = new THREE.Group();
+  const grip = joint(root);
+  makeBlade(grip);
+  const glove = new Facets();
+  glove.oval(seam, [0.045, -0.017, 0.005], [0.067, 0.094, 0.085]);
+  for (let i = 0; i < 4; i++) {
+    const y = 0.036 - i * 0.034;
+    glove.rod(i === 3 ? seam : leather, [-0.035, y, 0.032], [0.056, y, 0.053], 0.019, 0.022);
+    glove.oval(leather, [-0.035, y, 0.013], [0.023, 0.022, 0.044]);
+  }
+  glove.rod(leather, [0.06, -0.048, 0.068], [-0.014, 0.026, 0.067], 0.034, 0.023);
+  glove.oval(honey, [-0.012, 0.024, 0.068], [0.026, 0.024, 0.022]);
+  glove.build(grip);
+
+  // The sleeve always runs off the bottom right of the frame, even on the follow-through.
+  const sleeve = joint(root);
+  const arm = new Facets();
+  arm.stack(blue, [
+    [0.08, 0.067, 0.067],
+    [0.58, 0.104, 0.104],
+    [1, 0.134, 0.134],
+  ]);
+  arm.stack(leather, [
+    [0.02, 0.062, 0.068],
+    [0.18, 0.085, 0.085],
+    [0.46, 0.094, 0.094],
+  ]);
+  arm.stack(brass, [
+    [0.11, 0.084, 0.084],
+    [0.16, 0.088, 0.088],
+  ]);
+  arm.stack(honey, [
+    [0.35, 0.098, 0.098],
+    [0.46, 0.104, 0.104],
+  ]);
+  arm.stack(glint, [
+    [0.43, 0.105, 0.105],
+    [0.46, 0.105, 0.105],
+  ]);
+  arm.build(sleeve);
+
+  const up = new V(0, 1, 0),
+    armAxis = new V(),
+    tip = new V();
+  const pose = new THREE.Group();
+  const smooth = THREE.MathUtils.smoothstep;
+  // Sample the same motion for the wrist and the fading edge behind it.
+  function sample(t: number, width: number, sway: number, bob: number) {
+    const raise = smooth(t, 0, 0.24);
+    const cut = smooth(t, 0.21, 0.64);
+    const settle = smooth(t, 0.64, 1);
+    const windup = raise - cut;
+    const finish = cut - settle;
+    const lunge = Math.sin(pi * cut);
+    pose.position.set(
+      (0.341 + 0.037 * windup - 0.421 * finish) * width + sway,
+      -0.399 + 0.123 * windup + 0.162 * lunge + 0.053 * finish + bob,
+      -0.83 + 0.035 * windup - 0.215 * lunge - 0.084 * finish,
+    );
+    pose.rotation.set(
+      -0.826 + 0.344 * windup + 0.132 * lunge + 0.245 * finish,
+      -0.21 + 0.65 * lunge,
+      0.16 - 0.58 * windup + 1.58 * finish + sway,
+      'ZXY',
+    );
+  }
+
+  const trailGeometry = new THREE.BufferGeometry();
+  const steps = 12;
+  const strip = new THREE.BufferAttribute(new Float32Array((steps + 1) * 6), 3);
+  const indices: number[] = [];
+  for (let i = 0; i < steps * 2; i += 2) indices.push(i, i + 1, i + 2, i + 2, i + 1, i + 3);
+  trailGeometry.setAttribute('position', strip);
+  trailGeometry.setIndex(indices);
+  const trail = new THREE.Mesh(
+    trailGeometry,
+    new THREE.MeshBasicMaterial({
+      color: ice,
+      transparent: true,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
+  );
+  trail.frustumCulled = false;
+  root.add(trail);
+
+  function animate(time: number, walk: number, attack: number, aspect: number) {
+    const width = Math.min(aspect, 2.25);
+    const sway = Math.sin(time * 10.45) * walk * 0.019 + Math.sin(time * 1.58) * 0.006;
+    const bob = Math.cos(time * 20.9) * walk * 0.012 + Math.sin(time * 2.8) * 0.008;
+    sample(attack, width, sway, bob);
+    grip.position.copy(pose.position);
+    grip.quaternion.copy(pose.quaternion);
+    sleeve.position.set(0.049, -0.014, 0.026).applyQuaternion(grip.quaternion).add(grip.position);
+    armAxis.set(0.49 * width, -0.65, -0.48).sub(sleeve.position);
+    sleeve.scale.y = armAxis.length();
+    sleeve.quaternion.setFromUnitVectors(up, armAxis.normalize());
+
+    trail.visible = attack > 0.22 && attack < 0.74;
+    if (!trail.visible) return;
+    trail.material.opacity = 0.42 * Math.sin((pi * (attack - 0.22)) / 0.52);
+    for (let i = 0; i <= steps; i++) {
+      const u = i / steps;
+      sample(Math.max(0.21, attack - 0.144 * u), width, sway, bob);
+      for (let j = 0; j < 2; j++) {
+        tip
+          .set(0, 0.894 - j * 0.146 * (1 - u), 0)
+          .applyQuaternion(pose.quaternion)
+          .add(pose.position);
+        strip.setXYZ(i * 2 + j, tip.x, tip.y, tip.z);
+      }
+    }
+    strip.needsUpdate = true;
+  }
+  animate(0, 0, 0, 16 / 9);
+  return { root, animate };
+}

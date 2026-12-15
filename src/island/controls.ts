@@ -1,10 +1,11 @@
-import { canvas, element, enableAudio } from './hud';
+import { announce, canvas, element, enableAudio } from './hud';
 import { clamp } from './map';
 
 export function controls(
   stopWalk: () => void,
   attack: () => void,
   turn: (angle: number, pitch: number) => void,
+  setFirstPerson: (active: boolean) => void,
 ) {
   const keys = new Set<string>();
   let jx = 0,
@@ -38,7 +39,8 @@ export function controls(
       return;
     e.preventDefault();
     if (e.code === 'Escape') {
-      stopWalk();
+      if (locked()) document.exitPointerLock();
+      else stopWalk();
       return;
     }
     enableAudio();
@@ -53,6 +55,7 @@ export function controls(
   window.addEventListener('blur', () => {
     keys.clear();
     release();
+    if (locked()) document.exitPointerLock();
   });
   const held = (code: string) => Number(keys.has(code));
   const swing = element('swing');
@@ -64,7 +67,30 @@ export function controls(
     x = 0,
     y = 0,
     drag = 0;
+  // Only a confirmed browser lock switches cameras. Escape or a tab switch can revoke it.
+  const locked = () => document.pointerLockElement === canvas;
+  const lockFailed = () => announce('Mouse capture unavailable · Drag to look and press Space to swing');
+  document.addEventListener('pointerlockerror', lockFailed);
+  document.addEventListener('pointerlockchange', () => {
+    const active = locked();
+    pointer = -1;
+    if (active) {
+      stopWalk();
+      canvas.focus({ preventScroll: true });
+    } else keys.clear();
+    document.body.classList.toggle('fps', active);
+    setFirstPerson(active);
+  });
+  document.addEventListener('mousemove', (event) => {
+    if (locked()) turn(-event.movementX * 0.0025, event.movementY * 0.0025);
+  });
+  // Locked browsers always send mouse events, even when they omit pointer events.
+  // Capture is requested on release, so the acquiring click never swings.
+  canvas.onmousedown = (e) => {
+    if (locked() && e.button === 0) attack();
+  };
   canvas.onpointerdown = (e) => {
+    if (locked() || e.button !== 0) return;
     pointer = e.pointerId;
     canvas.setPointerCapture(pointer);
     x = e.clientX;
@@ -82,9 +108,24 @@ export function controls(
     y = e.clientY;
   };
   canvas.onpointerup = (e) => {
-    if (pointer === e.pointerId && drag < 5) attack();
+    if (pointer !== e.pointerId || locked()) return;
+    pointer = -1;
+    if (drag >= 5) return;
+    if (e.pointerType !== 'mouse' || !canvas.requestPointerLock) {
+      attack();
+      return;
+    }
+    canvas.releasePointerCapture(e.pointerId);
+    try {
+      // Older browsers report failure only via pointerlockerror.
+      canvas.requestPointerLock()?.catch(lockFailed);
+    } catch {
+      lockFailed();
+    }
   };
-  canvas.onlostpointercapture = () => (pointer = -1);
+  canvas.onlostpointercapture = (e) => {
+    if (e.pointerId === pointer) pointer = -1;
+  };
   function move(e: PointerEvent) {
     const box = stick.getBoundingClientRect();
     jx = clamp((e.clientX - box.x - box.width / 2) / 32, -1, 1);

@@ -15,7 +15,7 @@ import {
 import { initialLook, looks, type Look } from './looks';
 import { buildWorld } from './world';
 import { atmosphere } from './sky';
-import { createChest, createEnemy, createHero } from './models';
+import { createChest, createEnemy, createHero, createFirstPersonSword } from './models';
 import { element, guideButtons, announce, music, canvas } from './hud';
 import { controls } from './controls';
 import './style.css';
@@ -30,6 +30,14 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = T.PCFShadowMap;
 renderer.shadowMap.autoUpdate = false;
 const camera = new T.PerspectiveCamera(54, 1, 0.055, 285);
+let firstPerson = false;
+// A separate camera keeps the hand in frame even when standing against a cave wall.
+const hands = new T.Scene();
+const handCamera = new T.PerspectiveCamera(65, 1, 0.01, 10);
+const sword = createFirstPersonSword();
+const keyLight = new T.DirectionalLight('#fff1ce', 1.75);
+keyLight.position.set(-3, 5, 2);
+hands.add(sword.root, keyLight, new T.HemisphereLight('#fffaf6', '#b3cfdd', 1.9));
 const params = new URLSearchParams(location.search);
 const selector = element<HTMLSelectElement>('style');
 for (const look of looks) selector.add(new Option(look.name, look.id));
@@ -70,7 +78,9 @@ function resize() {
   const width = innerWidth,
     h = innerHeight;
   camera.aspect = width / h;
-  camera.fov = width < h ? 66 : 54;
+  camera.fov = firstPerson ? 73 : width < h ? 66 : 54;
+  handCamera.aspect = camera.aspect;
+  handCamera.updateProjectionMatrix();
   camera.updateProjectionMatrix();
   const pixels = chosen.shape === 'block';
   renderer.setPixelRatio(pixels ? Math.min(0.8, 540 / width) : Math.min(1.6, devicePixelRatio));
@@ -88,6 +98,7 @@ function changeStyle(style: Look) {
     if (object instanceof T.Light) object.dispose();
   });
   chosen = style;
+  keyLight.color.set(style.light);
   selector.value = chosen.id;
   scene = new T.Scene();
   sky = atmosphere(scene, chosen);
@@ -187,11 +198,23 @@ function attack() {
     announce('Grove cleared  ·  Safe for 30 seconds');
   }
 }
-const input = controls(stopWalk, attack, (dx, dy) => {
-  if (dx || dy) arrival = undefined;
-  yaw += dx;
-  tilt = clamp(tilt + dy, -0.2, 0.68);
-});
+const input = controls(
+  stopWalk,
+  attack,
+  (dx, dy) => {
+    if (dx || dy) arrival = undefined;
+    yaw += dx;
+    tilt = firstPerson ? clamp(tilt + dy, -1.48, 1.48) : clamp(tilt + dy, -0.2, 0.68);
+  },
+  (active) => {
+    firstPerson = active;
+    if (!active) {
+      tilt = clamp(tilt, -0.2, 0.68);
+      facing = yaw;
+    }
+    resize();
+  },
+);
 function walk(dt: number) {
   const keys = input();
   let dz = keys.z * Math.cos(yaw) - keys.x * Math.sin(yaw);
@@ -281,7 +304,11 @@ function combat(dt: number) {
         announce('Back at camp  ·  Hearts restored');
       } else {
         music.handle('startled');
-        announce('Danger  ·  Swing with Space or tap the island');
+        announce(
+          firstPerson
+            ? 'Danger  ·  Left-click to swing'
+            : 'Danger  ·  Swing with Space or tap the sword',
+        );
       }
       showHealth();
     }
@@ -343,6 +370,14 @@ function follow(dt: number) {
   const { x, z } = heroPos;
   const ground = height(x, z);
   alt += (ground - alt) * (1 - Math.exp(-dt * 17));
+  if (firstPerson) {
+    hero.root.visible = false;
+    shadow.visible = false;
+    camera.position.set(x, Math.max(ground + 1.18, alt + 1.52), z);
+    camera.rotation.set(-tilt, yaw, 0, 'YXZ');
+    return;
+  }
+  shadow.visible = true;
   if (arrival) {
     const viewing: Record<Site, [number, number]> = {
       summit: [2.93, 0.43],
@@ -400,11 +435,19 @@ function render(now: number) {
   last = now;
   for (let remaining = dt; remaining > 0; remaining -= 1 / 60) advance(Math.min(remaining, 1 / 60));
   follow(dt);
-  hero.animate(clock, walking, swing ? 1 - swing / 0.49 : 0);
+  const progress = swing ? 1 - swing / 0.49 : 0;
+  if (firstPerson) sword.animate(clock, walking, progress, camera.aspect);
+  else hero.animate(clock, walking, progress);
   chest.animate(clock, open);
   sky(camera, clock);
   world.flag(clock);
   renderer.render(scene, camera);
+  if (firstPerson) {
+    renderer.autoClear = false;
+    renderer.clearDepth();
+    renderer.render(hands, handCamera);
+    renderer.autoClear = true;
+  }
   if (canvas.dataset.ready !== chosen.id) canvas.dataset.ready = chosen.id;
   requestAnimationFrame(render);
 }

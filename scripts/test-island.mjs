@@ -50,8 +50,13 @@ try {
   console.log('Battle reached');
   await page.waitForSelector('[data-site=grove][aria-pressed=false]');
   await page.screenshot({ path: '.qa/routes/grove.png' });
+  await page.mouse.click(400, 260);
+  await page.waitForFunction(() => document.pointerLockElement === document.querySelector('#island'));
+  await page.locator('#reticle').waitFor();
+  assert.equal(await page.locator('#journey').isVisible(), false);
+  await page.screenshot({ path: '.qa/routes/first-person.png' });
   for (let i = 0; i < 11; i++) {
-    await page.keyboard.press('Space');
+    await page.mouse.click(400, 260);
     await page.waitForTimeout(640);
     if ((await page.innerText('#mood')) === 'Relief') break;
   }
@@ -60,12 +65,15 @@ try {
   });
   assert.equal(await page.locator('nav .done').count(), 5);
   assert.equal(await page.innerText('#place'), 'Bramble Grove');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.pointerLockElement === null);
+  await page.locator('#journey').waitFor();
   await page.locator('#sound').click();
   assert.equal(await page.innerText('#mood'), 'Music off');
   await page.locator('#sound').click();
   await page.waitForSelector('#music.playing');
   assert.deepEqual(errors, []);
-  console.log('All five discoveries, combat, mute and resume passed');
+  console.log('All five discoveries, pointer lock, click combat, release, mute and resume passed');
 } finally {
   await b.close();
 }

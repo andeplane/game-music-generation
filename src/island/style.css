@@ -30,7 +30,7 @@ body {
   outline: none;
 }
 #island {
-  cursor: grab;
+  cursor: crosshair;
 }
 #island:active {
   cursor: grabbing;
@@ -459,4 +459,37 @@ dialog a {
     width: 19px;
     height: 19px;
   }
+}
+
+#reticle,
+#leave,
+.fps #enter,
+.fps #journey,
+.fps .home,
+.fps .look,
+.fps #sound,
+.fps #stick,
+.fps #swing {
+  display: none;
+}
+.fps #keys {
+  display: flex;
+}
+.fps #leave {
+  display: block;
+}
+.fps #reticle {
+  display: block;
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #fffef4;
+  box-shadow:
+    0 0 0 1.5px #102b33aa,
+    0 0 6px #17242988;
 }

@@ -9,10 +9,11 @@
   <body>
     <canvas
       id="island"
-      aria-label="Windward Island. Walk with WASD or arrow keys, drag to turn, swing with Space. Select a destination to walk there."
+      aria-label="Windward Island. Click to enter first person, move the mouse to look and left-click to swing. Escape releases the mouse. Walk with WASD or arrow keys. Select a destination to walk there."
       tabindex="0"
     ></canvas>
     <div id="vignette"></div>
+    <div id="reticle" aria-hidden="true"></div>
     <header>
       <a class="home" href="./" title="Back to the soundtrack library" aria-label="Soundtrack library"
         ><svg viewBox="0 0 36 32">
@@ -47,7 +48,8 @@
     </section>
     <div id="keys">
       <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Walk</div>
-      <div><kbd>Drag</kbd> Look <kbd>Space</kbd> Sword</div>
+      <div id="enter"><kbd>Click</kbd> First person <kbd>Space</kbd> Sword</div>
+      <div id="leave"><kbd>Left click</kbd> Sword <kbd>Esc</kbd> Release mouse</div>
     </div>
     <div id="stick"><span></span></div>
     <button id="swing" aria-label="Swing sword">
