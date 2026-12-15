@@ -21,7 +21,7 @@ On the [island](https://andeplane.github.io/game-music-generation/island.html), 
 | Treasure | Reward cue followed by Playful |
 | Bramble Grove | Suspense on approach, Battle in range and Relief when the grove is clear |
 
-The label shows the current bar, so you may hear the previous mood finish after a discovery. Change the visuals in place with the style menu or start with [Summer Cove](https://andeplane.github.io/game-music-generation/island.html?style=cove), [Ember Pines](https://andeplane.github.io/game-music-generation/island.html?style=ember), [Pocket Isles](https://andeplane.github.io/game-music-generation/island.html?style=bits), [Moonlit Hollow](https://andeplane.github.io/game-music-generation/island.html?style=moon) or [Blossom Ridge](https://andeplane.github.io/game-music-generation/island.html?style=bloom).
+The label shows the current bar, so you may hear the previous mood finish after a discovery. The island opens in Summer Cove. Change the visuals in place with the style menu or start with [Summer Cove](https://andeplane.github.io/game-music-generation/island.html?style=cove), [Ember Pines](https://andeplane.github.io/game-music-generation/island.html?style=ember), [Pocket Isles](https://andeplane.github.io/game-music-generation/island.html?style=bits), [Moonlit Hollow](https://andeplane.github.io/game-music-generation/island.html?style=moon) or [Blossom Ridge](https://andeplane.github.io/game-music-generation/island.html?style=bloom).
 
 ## Add music to a game
 

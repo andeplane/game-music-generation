@@ -12,7 +12,7 @@ import {
   clamp,
   walkable,
 } from './map';
-import { looks, type Look } from './looks';
+import { initialLook, looks, type Look } from './looks';
 import { buildWorld } from './world';
 import { atmosphere } from './sky';
 import { createChest, createEnemy, createHero } from './models';
@@ -33,8 +33,7 @@ const camera = new T.PerspectiveCamera(54, 1, 0.055, 285);
 const params = new URLSearchParams(location.search);
 const selector = element<HTMLSelectElement>('style');
 for (const look of looks) selector.add(new Option(look.name, look.id));
-let chosen =
-  looks.find((l) => l.id === params.get('style')) ?? looks[Math.floor(Math.random() * looks.length)];
+let chosen = initialLook(params.get('style'));
 let scene = new T.Scene();
 let world: ReturnType<typeof buildWorld>, sky: ReturnType<typeof atmosphere>;
 const hero = createHero(),

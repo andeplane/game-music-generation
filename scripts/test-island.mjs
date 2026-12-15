@@ -32,7 +32,7 @@ try {
     await page.waitForTimeout(1800);
     await page.screenshot({ path: '.qa/routes/' + site + '.png' });
   };
-  await page.goto(new URL('island.html?style=cove', base).href);
+  await page.goto(new URL('island.html', base).href);
   await page.waitForSelector('#island[data-ready=cove]');
   await page.keyboard.down('w');
   await page.waitForSelector('#sound[aria-pressed=true]');

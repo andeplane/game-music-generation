@@ -111,3 +111,7 @@ export const looks: Look[] = [
     light: '#ffefe3',
   },
 ];
+
+export function initialLook(style: string | null): Look {
+  return looks.find((look) => look.id === style) ?? looks[0];
+}

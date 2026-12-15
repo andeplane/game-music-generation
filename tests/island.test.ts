@@ -3,7 +3,13 @@ import test from 'node:test';
 import { Scene } from 'three';
 import { dist, height, landmarks, pathTo, shore, sites, spawn, walkable } from '../src/island/map';
 import { buildWorld } from '../src/island/world';
-import { looks } from '../src/island/looks';
+import { initialLook, looks } from '../src/island/looks';
+
+test('Summer Cove opens by default and shared links keep their chosen style', () => {
+  assert.equal(initialLook(null).id, 'cove');
+  assert.equal(initialLook('unknown').id, 'cove');
+  for (const look of looks) assert.equal(initialLook(look.id), look);
+});
 
 test('the cave passage and rear crystals stay above flat ground', () => {
   for (let z = -2.1; z >= -14.5; z -= 0.25) {
