@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Tides · Soundtrack library</title>
+    <meta
+      name="description"
+      content="Play a generative soundtrack with live moods and musical reactions. Export MIDI or explore the music in a 3D island game."
+    />
+  </head>
+  <body>
+    <main>
+      <header>
+        <div class="brand">
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 38 32"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.7"
+            stroke-linecap="round"
+          >
+            <path d="M2 12 Q9 3 18 9 T36 6 M2 20 Q9 11 18 17 T36 14 M2 28 Q9 19 18 25 T36 22" /></svg
+          >Tides<small>Soundtrack library</small>
+        </div>
+        <div class="row versions">
+          <div class="pick">
+            Version<input
+              aria-label="Version number"
+              id="seed"
+              inputmode="numeric"
+              type="text"
+              pattern="[0-9]*"
+              maxlength="6"
+              value="71"
+            /><button type="button" id="fresh" aria-label="New variation" title="Vary this piece">
+              <span>Vary</span>
+            </button>
+          </div>
+          <button
+            id="export"
+            title="Export 32 bars of the current mood as MIDI"
+            aria-label="Export MIDI"
+          >
+            <span>Export MIDI</span>
+          </button>
+        </div>
+        <a class="island" href="./island.html">
+          <svg
+            viewBox="0 0 28 24"
+            aria-hidden="true"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linejoin="round"
+            stroke-linecap="round"
+            fill="none"
+          >
+            <circle cx="21" cy="5" r="2.6" />
+            <path
+              d="M3 15 10 4l7 11M15 12l3-3 6 6M7 9l3 1 2-2M2 16q3-2 6 0t6 0 6 0 6 0M5 20q3-2 6 0t6 0 6 0"
+            />
+          </svg>
+          Play island
+        </a>
+      </header>
+      <div id="hero">
+        <div id="sky">
+          <canvas id="sea" aria-hidden="true"></canvas>
+          <div id="toast" aria-live="polite"></div>
+          <div class="eyebrow" id="badge">Ready to play</div>
+          <h1 id="title">Tides</h1>
+          <div id="status" role="status">Press Play or choose a mood.</div>
+          <div id="progress" aria-hidden="true"><i id="elapsed"></i></div>
+        </div>
+        <div class="deck">
+          <div class="row">
+            <button id="play">Play</button><button id="stop" title="Stop" aria-label="Stop"></button>
+            <button
+              id="tour"
+              aria-pressed="false"
+              title="Move through all twelve moods at the selected pace"
+            >
+              Auto tour
+            </button>
+            <button id="quiet" aria-pressed="false">Quiet</button>
+          </div>
+          <div class="knobs">
+            <label class="control"
+              >Intensity<input id="energy" type="range" min="0" max="100" value="57"
+            /></label>
+            <label class="control" id="sound"
+              ><input aria-label="Volume" id="volume" type="range" min="0" max="100" value="76"
+            /></label>
+          </div>
+        </div>
+      </div>
+      <div id="library">
+        <label
+          >Piece
+          <select id="piece" aria-label="Piece"></select
+        ></label>
+        <button id="skip" title="Hear another piece without changing the mood">Next piece</button>
+        <button id="pin" title="Keep this piece and version when you play again" aria-pressed="false">
+          Pin
+        </button>
+        <label class="rotation"
+          >Change piece<select id="rotate" aria-label="Change piece automatically">
+            <option value="8">Every 20 sec</option>
+            <option value="16">Every 40 sec</option>
+            <option value="32" selected>Every 80 sec</option>
+            <option value="64">Every 160 sec</option>
+            <option value="0">On new play</option>
+          </select></label
+        >
+      </div>
+      <div id="timing">
+        <label for="length"
+          >Tour passage<select id="length" aria-label="Tour passage length">
+            <option value="4">10 sec</option>
+            <option value="8" selected>20 sec</option>
+            <option value="12">30 sec</option>
+            <option value="16">40 sec</option>
+            <option value="24">60 sec</option>
+            <option value="32">80 sec</option>
+          </select></label
+        >
+        <label for="blend"
+          >Transition<select id="blend">
+            <option value="1.25">1.25 sec</option>
+            <option value="2.5" selected>2.5 sec</option>
+            <option value="5">5 sec</option>
+          </select></label
+        >
+        <label for="cue"
+          >Reaction<select id="cue">
+            <option value="1.25">1.25 sec</option>
+            <option value="2.5" selected>2.5 sec</option>
+            <option value="3.75">3.75 sec</option>
+            <option value="5">5 sec</option>
+          </select></label
+        >
+      </div>
+      <section>
+        <div>
+          <h2>Moods</h2>
+          <p class="help">Choose a mood to blend in on the next bar.</p>
+        </div>
+        <div class="grid" id="moods"></div>
+      </section>
+      <section>
+        <div>
+          <h2>Reactions</h2>
+          <p class="help">Play a musical cue over the current mood.</p>
+        </div>
+        <div id="reactions"></div>
+      </section>
+      <details>
+        <summary>Solo instruments &amp; musical details</summary>
+        <div id="parts"></div>
+        <p id="now"></p>
+        <p>
+          Each piece has its own melody. Next piece changes the music and keeps the mood. Vary changes
+          the version. Pin keeps the selected piece and version on repeat, even after Stop. Pause always
+          keeps your place.
+        </p>
+        <p>
+          Export saves the first 32 bars of the current variation as editable MIDI tracks. Your editor
+          supplies its own sounds. Live reactions, transitions, mix settings and pitch effects stay in
+          the player.
+        </p>
+        <p>
+          Play shuffles through the library. Auto tour holds one piece to compare moods. Tour passage
+          sets the time in each mood. Quiet leaves room for reactions. Transition sets how long the old
+          and new moods blend. Reaction sets the length of each cue, with a little extra time for the
+          notes to ring out.
+        </p>
+        <p>
+          Recorded instruments from
+          <a
+            href="https://versilian-studios.com/vsco-community/"
+            target="_blank"
+            rel="noopener noreferrer"
+            >Versilian Studios · VSCO 2 Community Edition</a
+          >
+          (CC0). The bell part combines marimba and glockenspiel.
+        </p>
+      </details>
+    </main>
+    <script type="module" src="/src/player/main.ts"></script>
+  </body>
+</html>

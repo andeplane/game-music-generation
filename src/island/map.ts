@@ -1,0 +1,140 @@
+export type Point = { x: number; z: number };
+export const spawn = { x: 0, z: 27 };
+export const landmarks = {
+  beach: { x: -26, z: 4, name: 'Shell Beach', icon: 'wave' },
+  cave: { x: 10, z: -9, name: 'Crystal Cave', icon: 'gem' },
+  summit: { x: 1, z: -32, name: 'Windward Peak', icon: 'peak' },
+  chest: { x: -11, z: 9, name: 'Treasure', icon: 'box' },
+  grove: { x: 11, z: 12, name: 'Bramble Grove', icon: 'leaf' },
+} as const;
+export type Site = keyof typeof landmarks;
+export const sites = Object.keys(landmarks) as Site[];
+export const routes: [number, number][][] = [
+  [
+    [0, 32],
+    [0, 27],
+    [-1.3, 22],
+    [0, 18],
+    [3, 14],
+    [2, 10],
+    [1, 6],
+    [3, 2],
+    [7, 0],
+    [10, -3],
+    [10, -11],
+  ],
+  [
+    [1, 6],
+    [-4, 7],
+    [-11, 9],
+    [-17, 6],
+    [-26, 4],
+  ],
+  [
+    [3, 14],
+    [7, 16],
+    [12, 12],
+    [14, 5],
+    [10, 1],
+  ],
+  [
+    [1, 6],
+    [-4, 0],
+    [-7, -8],
+    [-9, -15],
+    [-6, -22],
+    [0, -26],
+    [1, -32],
+  ],
+];
+export const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
+export const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+export function smooth(a: number, b: number, v: number) {
+  const u = clamp((v - a) / (b - a));
+  return u * u * (3 - 2 * u);
+}
+const sq = (n: number) => n * n;
+export function shore(x: number, z: number) {
+  const th = Math.atan2(z, x);
+  const edge = 48 + 3 * Math.sin(th * 3) + 2.8 * Math.cos(th * 5) + 1.4 * Math.sin(th * 9);
+  const bay = 20 * Math.exp(-sq((z - 3) / 14)) * smooth(-6, -31, x);
+  return edge - Math.hypot(x, z * 0.93) - bay;
+}
+export function height(x: number, z: number) {
+  const coast = shore(x, z);
+  const peak = Math.hypot(x - 1, (z + 32) * 0.84);
+  const cliff = 19.4 * Math.pow(1 - smooth(2, 31, peak), 1.28);
+  const hill = 3.4 * Math.exp(-sq((z - 27) / 10) - sq(x / 18));
+  const ripples =
+    0.65 * Math.sin(x * 0.16 + 0.7) * Math.cos(z * 0.23) +
+    0.37 * Math.sin(z * 0.39 + x * 0.13) +
+    0.11 * Math.sin(x * 0.77 + z * 0.61);
+  const clear = smooth(
+    0,
+    3,
+    Math.hypot(Math.max(0, Math.abs(x - 10) - 3.8), Math.max(0, z + 1.85, -14.65 - z)),
+  );
+  const ground = (4.2 + hill + ripples + cliff) * clear + 4 * (1 - clear);
+  return coast < 0
+    ? coast * 0.34
+    : 0.15 * coast * (1 - smooth(3, 12, coast)) + smooth(3, 12, coast) * ground;
+}
+export function trail(x: number, z: number) {
+  let best = 1e6;
+  for (const route of routes)
+    for (let i = 1; i < route.length; i++) {
+      const [ax, az] = route[i - 1],
+        dx = route[i][0] - ax,
+        dz = route[i][1] - az;
+      const t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz));
+      best = Math.min(best, sq(x - ax - t * dx) + sq(z - az - t * dz));
+    }
+  return Math.sqrt(best);
+}
+export const inCave = (x: number, z: number) => z < -3.3 && z > -13.6 && Math.abs(x - 10) < 3.4;
+export function walkable(x: number, z: number) {
+  if (shore(x, z) < 0.6) return false;
+  const dx = Math.abs(x - 10);
+  if (dx < 6.6 && z < -2.1 && z > -15.4 && (dx > 2.8 || z < -12.7)) return false;
+  return true;
+}
+export function seeded(initial: number) {
+  let s = initial;
+  return () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+// A small navigation grid lets the tour use the same slopes, shoreline and obstacles as walking.
+export function pathTo(start: Point, end: Point, pass: (x: number, z: number) => boolean) {
+  const open = [{ x: Math.round(start.x), z: Math.round(start.z), cost: 0, rank: 0 }];
+  const key = (p: Point) => p.x * 256 + p.z;
+  const previous = new Map<number, Point>(),
+    best = new Map([[key(open[0]), 0]]);
+  while (open.length) {
+    open.sort((a, b) => b.rank - a.rank);
+    const p = open.pop()!;
+    if (p.cost > best.get(key(p))!) continue;
+    if (dist(p, end) < 1.15) {
+      const out: Point[] = [end];
+      let cur: Point | undefined = p;
+      while (cur && previous.has(key(cur))) {
+        out.push(cur);
+        cur = previous.get(key(cur));
+      }
+      return out.reverse();
+    }
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dz = -1; dz <= 1; dz++) {
+        const n = { x: p.x + dx, z: p.z + dz };
+        if (!pass(n.x, n.z) || !pass(p.x + dx / 2, p.z + dz / 2)) continue;
+        const cost = p.cost + Math.hypot(dx, dz) * (1 + Math.min(trail(n.x, n.z) * 0.15, 0.8));
+        if (cost >= (best.get(key(n)) ?? Infinity)) continue;
+        best.set(key(n), cost);
+        previous.set(key(n), p);
+        open.push({ ...n, cost, rank: cost + dist(n, end) });
+      }
+  }
+  return [];
+}

@@ -13,7 +13,9 @@
     "test": "tsx --test tests/*.test.ts",
     "build": "npm run check && vite build",
     "preview": "vite preview",
-    "verify": "npm test && npm run build"
+    "verify": "npm test && npm run build",
+    "test:browser": "node scripts/test-player.mjs && node scripts/test-island.mjs",
+    "capture": "node scripts/capture-island.mjs"
   },
   "dependencies": {
     "three": "0.180.0"

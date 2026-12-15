@@ -1,0 +1,374 @@
+{
+  "source": "https://github.com/sgossner/VSCO-2-CE/tree/440300901dfe9275fd84e0b7763af1f8443ae62e",
+  "credit": "Versilian Studios • VSCO 2 Community Edition",
+  "license": "CC0-1.0",
+  "edits": "Mono excerpts with trimmed starts, adjusted levels and faded releases. 32 kHz MP3. Fractional MIDI roots compensate tuning.",
+  "samples": [
+    {
+      "voice": "bass",
+      "root": 28,
+      "file": "bass-28.mp3",
+      "original": "Strings/Solo Contrabass/SusNV/BKCtbss_SusNV_E0_v1_rr1.wav"
+    },
+    {
+      "voice": "bass",
+      "root": 31,
+      "file": "bass-31.mp3",
+      "original": "Strings/Solo Contrabass/SusNV/BKCtbss_SusNV_G0_v1_rr1.wav"
+    },
+    {
+      "voice": "bass",
+      "root": 36,
+      "file": "bass-36.mp3",
+      "original": "Strings/Solo Contrabass/SusNV/BKCtbss_SusNV_C1_v1_rr1.wav"
+    },
+    {
+      "voice": "bass",
+      "root": 40,
+      "file": "bass-40.mp3",
+      "original": "Strings/Solo Contrabass/SusNV/BKCtbss_SusNV_E1_v1_rr1.wav"
+    },
+    {
+      "voice": "bass",
+      "root": 45,
+      "file": "bass-45.mp3",
+      "original": "Strings/Solo Contrabass/SusNV/BKCtbss_SusNV_A1_v1_rr1.wav"
+    },
+    {
+      "voice": "bells",
+      "root": 79.08,
+      "file": "bells-79.mp3",
+      "original": "Percussion/Glock/glock_medium_G4.wav"
+    },
+    {
+      "voice": "bells",
+      "root": 84.12,
+      "file": "bells-84.mp3",
+      "original": "Percussion/Glock/glock_medium_C5.wav"
+    },
+    {
+      "voice": "cello",
+      "root": 36,
+      "file": "cello-36.mp3",
+      "original": "Strings/Cello Section/susvib/susvib_C1_v1_1.wav"
+    },
+    {
+      "voice": "cello",
+      "root": 40,
+      "file": "cello-40.mp3",
+      "original": "Strings/Cello Section/susvib/susvib_E1_v1_1.wav"
+    },
+    {
+      "voice": "cello",
+      "root": 43,
+      "file": "cello-43.mp3",
+      "original": "Strings/Cello Section/susvib/susvib_G1_v1_1.wav"
+    },
+    {
+      "voice": "cello",
+      "root": 47,
+      "file": "cello-47.mp3",
+      "original": "Strings/Cello Section/susvib/susvib_B1_v1_1.wav"
+    },
+    {
+      "voice": "cello",
+      "root": 50,
+      "file": "cello-50.mp3",
+      "original": "Strings/Cello Section/susvib/susvib_D2_v1_1.wav"
+    },
+    {
+      "voice": "cello",
+      "root": 53,
+      "file": "cello-53.mp3",
+      "original": "Strings/Cello Section/susvib/susvib_F2_v1_1.wav"
+    },
+    {
+      "voice": "cello",
+      "root": 57,
+      "file": "cello-57.mp3",
+      "original": "Strings/Cello Section/susvib/susvib_A2_v1_1.wav"
+    },
+    {
+      "voice": "drums",
+      "root": 36,
+      "file": "drums-36.mp3",
+      "original": "VSCO 1 Percussion/drums/bass/bdrum_muted_pp_1.wav"
+    },
+    {
+      "voice": "drums",
+      "root": 41,
+      "file": "drums-41.mp3",
+      "original": "Percussion/Timpani/Timpani1_Hit_v1_rr1_Sum.wav"
+    },
+    {
+      "voice": "drums",
+      "root": 42,
+      "file": "drums-42.mp3",
+      "original": "VSCO 1 Percussion/varWood/Camo's Shaker/shake1.wav"
+    },
+    {
+      "voice": "drums",
+      "root": 43,
+      "file": "drums-43.mp3",
+      "original": "Percussion/Timpani/Timpani2_Hit_v1_rr1_Sum.wav"
+    },
+    {
+      "voice": "drums",
+      "root": 45,
+      "file": "drums-45.mp3",
+      "original": "Percussion/Timpani/Timpani3_Hit_v1_rr1_Sum.wav"
+    },
+    {
+      "voice": "harp",
+      "root": 44.92,
+      "file": "harp-45.mp3",
+      "original": "Strings/Harp/KSHarp_A2_mf.wav"
+    },
+    {
+      "voice": "harp",
+      "root": 51.91,
+      "file": "harp-52.mp3",
+      "original": "Strings/Harp/KSHarp_E3_mf.wav"
+    },
+    {
+      "voice": "harp",
+      "root": 54.91,
+      "file": "harp-55.mp3",
+      "original": "Strings/Harp/KSHarp_G3_mf.wav"
+    },
+    {
+      "voice": "harp",
+      "root": 58.86,
+      "file": "harp-59.mp3",
+      "original": "Strings/Harp/KSHarp_B3_mf.wav"
+    },
+    {
+      "voice": "harp",
+      "root": 61.87,
+      "file": "harp-62.mp3",
+      "original": "Strings/Harp/KSHarp_D4_mf.wav"
+    },
+    {
+      "voice": "harp",
+      "root": 65,
+      "file": "harp-65.mp3",
+      "original": "Strings/Harp/KSHarp_F4_mf.wav"
+    },
+    {
+      "voice": "harp",
+      "root": 68.92,
+      "file": "harp-69.mp3",
+      "original": "Strings/Harp/KSHarp_A4_mf.wav"
+    },
+    {
+      "voice": "harp",
+      "root": 71.89,
+      "file": "harp-72.mp3",
+      "original": "Strings/Harp/KSHarp_C5_mf.wav"
+    },
+    {
+      "voice": "harp",
+      "root": 75.89,
+      "file": "harp-76.mp3",
+      "original": "Strings/Harp/KSHarp_E5_mf.wav"
+    },
+    {
+      "voice": "harp",
+      "root": 78.94,
+      "file": "harp-79.mp3",
+      "original": "Strings/Harp/KSHarp_G5_mf.wav"
+    },
+    {
+      "voice": "harp",
+      "root": 82.92,
+      "file": "harp-83.mp3",
+      "original": "Strings/Harp/KSHarp_B5_mf.wav"
+    },
+    {
+      "voice": "piano",
+      "root": 43,
+      "file": "piano-43.mp3",
+      "original": "Keys/Upright Nr1/UR1_G2_pp_RR1.wav"
+    },
+    {
+      "voice": "piano",
+      "root": 48,
+      "file": "piano-48.mp3",
+      "original": "Keys/Upright Nr1/UR1_C3_pp_RR1.wav"
+    },
+    {
+      "voice": "piano",
+      "root": 55,
+      "file": "piano-55.mp3",
+      "original": "Keys/Upright Nr1/UR1_G3_pp_RR1.wav"
+    },
+    {
+      "voice": "piano",
+      "root": 60,
+      "file": "piano-60.mp3",
+      "original": "Keys/Upright Nr1/UR1_C4_pp_RR1.wav"
+    },
+    {
+      "voice": "piano",
+      "root": 67,
+      "file": "piano-67.mp3",
+      "original": "Keys/Upright Nr1/UR1_G4_pp_RR1.wav"
+    },
+    {
+      "voice": "piano",
+      "root": 72,
+      "file": "piano-72.mp3",
+      "original": "Keys/Upright Nr1/UR1_C5_pp_RR1.wav"
+    },
+    {
+      "voice": "piano",
+      "root": 79,
+      "file": "piano-79.mp3",
+      "original": "Keys/Upright Nr1/UR1_G5_pp_RR1.wav"
+    },
+    {
+      "voice": "piano",
+      "root": 84,
+      "file": "piano-84.mp3",
+      "original": "Keys/Upright Nr1/UR1_C6_pp_RR1.wav"
+    },
+    {
+      "voice": "short",
+      "root": 36,
+      "file": "short-36.mp3",
+      "original": "Strings/Cello Section/spic/spic_C1_v1_RR1.wav"
+    },
+    {
+      "voice": "short",
+      "root": 40,
+      "file": "short-40.mp3",
+      "original": "Strings/Cello Section/spic/spic_E1_v1_RR1.wav"
+    },
+    {
+      "voice": "short",
+      "root": 43,
+      "file": "short-43.mp3",
+      "original": "Strings/Cello Section/spic/spic_G1_v1_RR1.wav"
+    },
+    {
+      "voice": "short",
+      "root": 46.9,
+      "file": "short-47.mp3",
+      "original": "Strings/Cello Section/spic/spic_B1_v1_RR1.wav"
+    },
+    {
+      "voice": "short",
+      "root": 50,
+      "file": "short-50.mp3",
+      "original": "Strings/Cello Section/spic/spic_D2_v1_RR1.wav"
+    },
+    {
+      "voice": "short",
+      "root": 52.85,
+      "file": "short-53.mp3",
+      "original": "Strings/Cello Section/spic/spic_F2_v1_RR1.wav"
+    },
+    {
+      "voice": "short",
+      "root": 57.12,
+      "file": "short-57.mp3",
+      "original": "Strings/Cello Section/spic/spic_A2_v1_RR1.wav"
+    },
+    {
+      "voice": "strings",
+      "root": 48,
+      "file": "strings-48.mp3",
+      "original": "Strings/Viola Section/susvib/ViolaEns_susvib_C2_v1_1.wav"
+    },
+    {
+      "voice": "strings",
+      "root": 52,
+      "file": "strings-52.mp3",
+      "original": "Strings/Viola Section/susvib/ViolaEns_susvib_E2_v1_1.wav"
+    },
+    {
+      "voice": "strings",
+      "root": 55,
+      "file": "strings-55.mp3",
+      "original": "Strings/Viola Section/susvib/ViolaEns_susvib_G2_v1_1.wav"
+    },
+    {
+      "voice": "strings",
+      "root": 59,
+      "file": "strings-59.mp3",
+      "original": "Strings/Viola Section/susvib/ViolaEns_susvib_B2_v1_1.wav"
+    },
+    {
+      "voice": "strings",
+      "root": 62,
+      "file": "strings-62.mp3",
+      "original": "Strings/Viola Section/susvib/ViolaEns_susvib_D3_v1_1.wav"
+    },
+    {
+      "voice": "strings",
+      "root": 65,
+      "file": "strings-65.mp3",
+      "original": "Strings/Viola Section/susvib/ViolaEns_susvib_F3_v1_1.wav"
+    },
+    {
+      "voice": "strings",
+      "root": 69,
+      "file": "strings-69.mp3",
+      "original": "Strings/Viola Section/susvib/ViolaEns_susvib_A3_v1_1.wav"
+    },
+    {
+      "voice": "strings",
+      "root": 71.94,
+      "file": "strings-72.mp3",
+      "original": "Strings/Viola Section/susvib/ViolaEns_susvib_C4_v1_1.wav"
+    },
+    {
+      "voice": "strings",
+      "root": 76.06,
+      "file": "strings-76.mp3",
+      "original": "Strings/Viola Section/susvib/ViolaEns_susvib_E4_v1_1.wav"
+    },
+    {
+      "voice": "strings",
+      "root": 79.04,
+      "file": "strings-79.mp3",
+      "original": "Strings/Viola Section/susvib/ViolaEns_susvib_G4_v1_1.wav"
+    },
+    {
+      "voice": "strings",
+      "root": 83,
+      "file": "strings-83.mp3",
+      "original": "Strings/Viola Section/susvib/ViolaEns_susvib_B4_v1_1.wav"
+    },
+    {
+      "voice": "wood",
+      "root": 59,
+      "file": "wood-59.mp3",
+      "original": "Percussion/Marimba/Marimba_hit_Outrigger_B2_loud_01.wav"
+    },
+    {
+      "voice": "wood",
+      "root": 65,
+      "file": "wood-65.mp3",
+      "original": "Percussion/Marimba/Marimba_hit_Outrigger_F3_loud_01.wav"
+    },
+    {
+      "voice": "wood",
+      "root": 72,
+      "file": "wood-72.mp3",
+      "original": "Percussion/Marimba/Marimba_hit_Outrigger_C4_loud_01.wav"
+    },
+    {
+      "voice": "wood",
+      "root": 79,
+      "file": "wood-79.mp3",
+      "original": "Percussion/Marimba/Marimba_hit_Outrigger_G4_loud_01.wav"
+    },
+    {
+      "voice": "wood",
+      "root": 83,
+      "file": "wood-83.mp3",
+      "original": "Percussion/Marimba/Marimba_hit_Outrigger_B4_loud_01.wav"
+    }
+  ]
+}
