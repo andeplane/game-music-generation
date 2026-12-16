@@ -78,3 +78,21 @@ test('keeps tails and sub-tick attacks, omits muted voices, rejects invalid note
   assert.throws(() => encodeMidi(bars, { bpm: 0 }));
   assert.throws(() => encodeMidi([]));
 });
+
+test('large tick offsets and long UTF-8 names use variable-length quantities', () => {
+  const name = '海'.repeat(43);
+  const pickup = Array.from({ length: 12 }, () => []);
+  const [conductor, piano] = tracks(encodeMidi([...pickup, [note]], { name }));
+  assert.deepEqual(conductor.slice(0, 5), [0, 255, 3, 0x81, 1]);
+  assert.deepEqual(conductor.slice(5, 5 + 129), [...Buffer.from(name)]);
+  // Twelve bars at 1440 ticks per bar require three groups of seven bits.
+  assert.deepEqual(piano.slice(12, 18), [0x81, 0x87, 0, 0x90, 60, 64]);
+});
+
+test('validates notes before removing muted ones and reports the offending bar', () => {
+  assert.throws(
+    () => encodeMidi([[], [{ ...note, midi: -1, velocity: 0 }]]),
+    /Invalid MIDI note in bar 2/,
+  );
+  assert.throws(() => encodeMidi([[{ ...note, len: 2_000_000 }]]), /too long/);
+});
