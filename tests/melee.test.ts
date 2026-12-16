@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import type { Point, Passable, height } from '../src/island/map';
 import { reach, selectTarget, Swing } from '../src/island/melee';
 
 test('a swing hits once at 38% even when an update skips across contact', () => {
@@ -61,12 +62,12 @@ test('quick separate clicks alternate direction and a pause resets the next stro
 const hero = { x: 0, z: 0 };
 const flat = () => 0;
 const clear = () => true;
-const foe = (x: number, z: number, health = 2) => ({ x, z, health });
+const foe = ({ x, z }: Point, health = 2) => ({ x, z, health });
 
 test('both views pick one centered nearby enemy regardless of array order', () => {
-  const near = foe(0, -1.5);
-  const far = foe(0, -2.5);
-  const peripheral = foe(0.9, -0.9);
+  const near = foe({ x: 0, z: -1.5 });
+  const far = foe({ x: 0, z: -2.5 });
+  const peripheral = foe({ x: 0.9, z: -0.9 });
   for (const pitch of [undefined, 0.4]) {
     for (const targets of [
       [far, peripheral, near],
@@ -78,31 +79,36 @@ test('both views pick one centered nearby enemy regardless of array order', () =
 });
 
 test('first person follows aim while third person allows a wider swing', () => {
-  const side = foe(1.6, -0.9);
+  const side = foe({ x: 1.6, z: -0.9 });
   assert.equal(selectTarget(hero, 0, undefined, [side], flat, clear), side);
   assert.equal(selectTarget(hero, 0, 0.4, [side], flat, clear), undefined);
-  const ahead = foe(0, -1.8);
+  const ahead = foe({ x: 0, z: -1.8 });
   assert.equal(selectTarget(hero, 0, -0.7, [ahead], flat, clear), undefined);
   assert.equal(selectTarget(hero, 0, 0.4, [ahead], flat, clear), ahead);
 });
 
 test('dead, overlapping, behind, distant and vertically separated enemies miss', () => {
-  const invalid = [foe(0, -1.5, 0), foe(0, 0), foe(0, 1.5), foe(0, -reach - 0.01)];
-  const atReach = foe(0, -reach);
+  const invalid = [
+    foe({ x: 0, z: -1.5 }, 0),
+    foe({ x: 0, z: 0 }),
+    foe({ x: 0, z: 1.5 }),
+    foe({ x: 0, z: -reach - 0.01 }),
+  ];
+  const atReach = foe({ x: 0, z: -reach });
   for (const pitch of [undefined, 0.3]) {
     assert.equal(selectTarget(hero, 0, pitch, invalid, flat, clear), undefined);
     assert.equal(selectTarget(hero, 0, pitch, [atReach], flat, clear), atReach);
     for (const cliff of [-2, 2]) {
-      const ground = (_x: number, z: number) => (z < -1 ? cliff : 0);
+      const ground: typeof height = (_x, z) => (z < -1 ? cliff : 0);
       assert.equal(selectTarget(hero, 0, pitch, [atReach], ground, clear), undefined);
     }
   }
 });
 
 test('an obstacle blocks the direct hit and leaves a clear alternative eligible', () => {
-  const blocked = foe(0, -2);
-  const visible = foe(1, -2);
-  const path = (x: number, z: number) => Math.hypot(x, z + 1) > 0.28;
+  const blocked = foe({ x: 0, z: -2 });
+  const visible = foe({ x: 1, z: -2 });
+  const path: Passable = (x, z) => Math.hypot(x, z + 1) > 0.28;
   for (const pitch of [undefined, 0.35]) {
     assert.equal(selectTarget(hero, 0, pitch, [blocked], flat, path), undefined);
     assert.equal(selectTarget(hero, 0, pitch, [blocked, visible], flat, path), visible);
@@ -111,9 +117,9 @@ test('an obstacle blocks the direct hit and leaves a clear alternative eligible'
 
 test('aim rotates around the hero at arbitrary yaw, including wrapped angles', () => {
   const origin = { x: 11, z: -7 };
-  const ahead = foe(9.8, -8.6);
-  const behind = foe(12.2, -5.4);
-  const north = foe(11, -8.5);
+  const ahead = foe({ x: 9.8, z: -8.6 });
+  const behind = foe({ x: 12.2, z: -5.4 });
+  const north = foe({ x: 11, z: -8.5 });
   for (const yaw of [Math.atan2(3, 4), Math.atan2(3, 4) - 2 * Math.PI]) {
     for (const pitch of [undefined, 0.37]) {
       assert.equal(selectTarget(origin, yaw, pitch, [north, behind, ahead], flat, clear), ahead);

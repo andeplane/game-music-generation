@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
+const hashLength = 12;
+
 // One real note per timbre can play immediately, even when the remaining
 // recordings are unreachable. Keep the pitch and encoding of each original MP3.
 function instrumentPack(): Plugin {
@@ -40,7 +42,7 @@ function instrumentPack(): Plugin {
     throw Error('Missing starter instrument');
   }
   const data = Buffer.concat(chunks);
-  const hash = createHash('sha256').update(data).digest('hex').slice(0, 12);
+  const hash = createHash('sha256').update(data).digest('hex').slice(0, hashLength);
   const fileName = 'recordings/extra-' + hash + '.bin';
   return {
     name: 'tides-instruments',

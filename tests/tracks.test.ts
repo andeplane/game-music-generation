@@ -51,34 +51,35 @@ test('six pieces have different melodic intervals and rhythms at the same seed a
   assert.deepEqual(arrangement('calm', seed, 8), arrangement('calm', seed, 8, 0, 'lantern'));
 });
 
+function checkTrackNote(n: Note) {
+  assert(voices.includes(n.voice) && Number.isInteger(n.midi) && n.midi >= 0 && n.midi <= 127);
+  assert(n.at >= 0 && n.at < 6 && Number.isFinite(n.len) && n.len > 0);
+  assert(n.velocity > 0 && n.velocity <= 1);
+}
+
+function checkArrangement(track: Track, id: Mood) {
+  const bars = arrangement(id, seed, 32, 0, track);
+  assert.equal(
+    bars.every((bar) => !bar.length),
+    id === 'quiet',
+  );
+  for (const bar of bars) bar.forEach(checkTrackNote);
+  assert(encodeMidi(bars).length > 0);
+  // Compare the written pitches and attacks without velocity or instrument labels.
+  return JSON.stringify(
+    bars.slice(0, 8).map((bar) =>
+      bar
+        .filter((n) => n.voice !== 'drums')
+        .map((n) => [Math.round(n.at * 4), n.midi])
+        .sort(([a, x], [b, y]) => a - b || x - y),
+    ),
+  );
+}
+
 test('every piece responds to mood and produces valid notes across its full form', () => {
   for (const track of tracks) {
     const scores = new Set<string>();
-    for (const id of Object.keys(moods) as Mood[]) {
-      const bars = arrangement(id, seed, 32, 0, track);
-      assert.equal(
-        bars.every((bar) => !bar.length),
-        id === 'quiet',
-      );
-      for (const bar of bars)
-        for (const n of bar) {
-          assert(voices.includes(n.voice) && Number.isInteger(n.midi) && n.midi >= 0 && n.midi <= 127);
-          assert(n.at >= 0 && n.at < 6 && Number.isFinite(n.len) && n.len > 0);
-          assert(n.velocity > 0 && n.velocity <= 1);
-        }
-      assert(encodeMidi(bars).length > 0);
-      // Compare the written pitches and attacks without velocity or instrument labels.
-      scores.add(
-        JSON.stringify(
-          bars.slice(0, 8).map((bar) =>
-            bar
-              .filter((n) => n.voice !== 'drums')
-              .map((n) => [Math.round(n.at * 4), n.midi])
-              .sort(([a, x], [b, y]) => a - b || x - y),
-          ),
-        ),
-      );
-    }
+    for (const id of Object.keys(moods) as Mood[]) scores.add(checkArrangement(track, id));
     assert.equal(scores.size, Object.keys(moods).length, track);
   }
 });
@@ -194,22 +195,24 @@ function player(options: DirectorOptions) {
   return { clock, bars, changes, score, advance, accents };
 }
 
+function checkRevisit(track: Track) {
+  const { bars, score, advance } = player({ track, initialVisit: 2 });
+  assert.equal(score.state().live?.visit, 2);
+  score.setMood('scary');
+  assert.equal(advance().visit, 0);
+  score.setMood('calm');
+  const live = advance();
+  assert.equal(live.visit, 3);
+  assert.equal(live.bar, 2);
+  for (let i = 1; i < 8; i++) advance();
+  const heard = bars.slice(-8).map((bar) => bar.notes);
+  assert.deepEqual(heard, arrangement('calm', seed, 10, live.visit, track).slice(2));
+  const pitches = (notes: Note[][]) => notes.map((bar) => bar.map((n) => n.midi));
+  assert.notDeepEqual(pitches(heard), pitches(arrangement('calm', seed, 10, 2, track).slice(2)));
+}
+
 test('revisits vary the chosen piece and its source can recreate the live take', () => {
-  for (const track of tracks) {
-    const { bars, score, advance } = player({ track, initialVisit: 2 });
-    assert.equal(score.state().live?.visit, 2);
-    score.setMood('scary');
-    assert.equal(advance().visit, 0);
-    score.setMood('calm');
-    const live = advance();
-    assert.equal(live.visit, 3);
-    assert.equal(live.bar, 2);
-    for (let i = 1; i < 8; i++) advance();
-    const heard = bars.slice(-8).map((bar) => bar.notes);
-    assert.deepEqual(heard, arrangement('calm', seed, 10, live.visit, track).slice(2));
-    const pitches = (notes: Note[][]) => notes.map((bar) => bar.map((n) => n.midi));
-    assert.notDeepEqual(pitches(heard), pitches(arrangement('calm', seed, 10, 2, track).slice(2)));
-  }
+  for (const track of tracks) checkRevisit(track);
 });
 
 test('a pending bar keeps its piece and cues until the queued choice takes effect', () => {

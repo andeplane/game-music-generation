@@ -10,7 +10,7 @@ test('each cycle visits every track, with a fresh opener and no consecutive repe
   let state = 71;
   const random = () => (state = (state * 16807) % 2147483647) / 2147483647;
   const orders = new Set<string>();
-  for (let cycle = 0; cycle < 50; cycle++) {
+  function playCycle() {
     const played: string[] = [];
     for (let i = 0; i < ids.length; i++) {
       const draw = drawTrack(ids, Object.freeze(history), random);
@@ -20,6 +20,10 @@ test('each cycle visits every track, with a fresh opener and no consecutive repe
       assert.deepEqual(draw.history, played);
       history = structuredClone(draw.history);
     }
+    return played;
+  }
+  for (let cycle = 0; cycle < 50; cycle++) {
+    const played = playCycle();
     assert.deepEqual(new Set(played), new Set(ids));
     assert.notEqual(played[0], opener);
     opener = played[0];
