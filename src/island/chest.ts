@@ -32,13 +32,22 @@ function addSlat(lid: Facets, i: number) {
     const end = s * 0.623;
     lid.triangle(leather, arc(end, [a, 0.411]), arc(end, [b, 0.411]), arc(end, [0, 0]));
     for (const x of [s * 0.368, s * 0.588]) {
-      panel({ x: x - strapHalfWidth, width: 2 * strapHalfWidth, radius: strapRadius, color: brass });
+      panel({
+        x: x - strapHalfWidth,
+        width: 2 * strapHalfWidth,
+        radius: strapRadius,
+        color: brass,
+      });
       addStrap(lid, x, { a, b, rivet: i % 2 === 0 });
     }
   }
 }
 
-function addStrap(lid: Facets, x: number, { a, b, rivet }: { a: number; b: number; rivet: boolean }) {
+function addStrap(
+  lid: Facets,
+  x: number,
+  { a, b, rivet }: { a: number; b: number; rivet: boolean },
+) {
   for (const side of sides) {
     const edge = x + side * strapHalfWidth;
     lid.quad(
@@ -94,7 +103,8 @@ export function createChest() {
   const hinge = joint(root, 0, 0.548, -hingeOffset);
   const lid = new Facets();
   for (let i = 0; i < slatCount; i++) addSlat(lid, i);
-  for (const s of sides) lid.box(brass, [0, 0, hingeOffset + s * 0.391], [1.326, 0.055, 0.081], 0.009);
+  for (const s of sides)
+    lid.box(brass, [0, 0, hingeOffset + s * 0.391], [1.326, 0.055, 0.081], 0.009);
   lid.box(leather, [0, -0.037, 0.844], [0.292, 0.282, 0.049], 0.015);
   lid.box(brass, [0, -0.037, 0.871], [0.23, 0.235, 0.048], 0.016);
   lid.rod(seam, [0, -0.033, 0.893], [0, -0.033, 0.917], [0.109, 0.098], 4);

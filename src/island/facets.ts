@@ -124,7 +124,8 @@ export class Facets {
         dy = sphere.getY(i) * size[1];
       return new V(x + dx * c - dy * s, y + dy * c + dx * s, z + sphere.getZ(i) * size[2]);
     };
-    for (let i = 0; i < sphere.count; i += 3) this.triangle(color, point(i), point(i + 1), point(i + 2));
+    for (let i = 0; i < sphere.count; i += 3)
+      this.triangle(color, point(i), point(i + 1), point(i + 2));
   }
 
   build(parent: THREE.Object3D, material: THREE.Material = solid) {

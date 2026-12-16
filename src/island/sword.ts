@@ -208,15 +208,24 @@ export function createFirstPersonSword() {
     const pitchAtHit = Math.asin(-y / radius);
     const yawAtHit = Math.asin((-x * width) / (radius * Math.cos(pitchAtHit)));
     const yaw = stroke.mix(-0.143 + sway, pose.wind.yaw, yawAtHit, pose.follow.yaw);
-    const pitch = stroke.mix(0.722 + bob, pose.wind.pitch, pitchAtHit, pose.follow.pitch) - dip * 0.144;
+    const pitch =
+      stroke.mix(0.722 + bob, pose.wind.pitch, pitchAtHit, pose.follow.pitch) - dip * 0.144;
     axis.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
     grip.position.copy(hand);
     grip.quaternion.setFromUnitVectors(up, axis);
-    grip.rotateY(stroke.mix(-0.235, pose.wind.roll, pose.contact.roll, pose.follow.roll) + 0.277 * dip);
+    grip.rotateY(
+      stroke.mix(-0.235, pose.wind.roll, pose.contact.roll, pose.follow.roll) + 0.277 * dip,
+    );
   }
   const sweep = makeSwordSweep(root, sampleHand);
 
-  function animate(time: number, walk: number, attack: number, aspect: number, reverseSwing = false) {
+  function animate(
+    time: number,
+    walk: number,
+    attack: number,
+    aspect: number,
+    reverseSwing = false,
+  ) {
     width = Math.min(aspect, 2.25);
     sway = Math.sin(time * 10.45) * walk * 0.019 + Math.sin(time * 1.58) * 0.006;
     bob = Math.cos(time * 20.9) * walk * 0.012 + Math.sin(time * 2.8) * 0.008;

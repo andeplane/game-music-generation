@@ -6,9 +6,18 @@ const mouse = 'mouse';
 const space = 'Space';
 const escape = 'Escape';
 const gameKeys = new Set([
-  'KeyA', 'KeyS', 'KeyD', 'KeyW',
-  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
-  space, 'ShiftLeft', 'ShiftRight', escape,
+  'KeyA',
+  'KeyS',
+  'KeyD',
+  'KeyW',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  space,
+  'ShiftLeft',
+  'ShiftRight',
+  escape,
 ]);
 const mouseSensitivity = 0.0025;
 const dragSensitivity = { x: 0.006, y: 0.004 };
@@ -21,7 +30,11 @@ type CameraChange = (active: boolean) => void;
 
 function isGameKey(e: KeyboardEvent) {
   if (e.altKey || e.metaKey || e.ctrlKey || e.target instanceof HTMLSelectElement) return false;
-  if (e.code === space && e.target instanceof HTMLButtonElement && e.target.matches(':focus-visible'))
+  if (
+    e.code === space &&
+    e.target instanceof HTMLButtonElement &&
+    e.target.matches(':focus-visible')
+  )
     return false;
   return gameKeys.has(e.code);
 }
@@ -50,7 +63,8 @@ function keyboard(stopWalk: () => void, attack: () => void) {
   return keys;
 }
 
-const lockFailed = () => announce('Mouse capture unavailable · Drag to look and press Space to swing');
+const lockFailed = () =>
+  announce('Mouse capture unavailable · Drag to look and press Space to swing');
 
 function requestLock(pointer: number) {
   canvas.releasePointerCapture(pointer);
@@ -153,7 +167,8 @@ function joystick(stopWalk: () => void) {
     const box = stick.getBoundingClientRect();
     direction.x = clamp((e.clientX - box.x - box.width / 2) / stickRadius, -1, 1);
     direction.z = clamp((e.clientY - box.y - box.height / 2) / stickRadius, -1, 1);
-    knob.style.transform = 'translate(' + direction.x * knobTravel + 'px,' + direction.z * knobTravel + 'px)';
+    knob.style.transform =
+      'translate(' + direction.x * knobTravel + 'px,' + direction.z * knobTravel + 'px)';
   }
   function release() {
     direction.x = direction.z = 0;

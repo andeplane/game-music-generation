@@ -223,7 +223,13 @@ export function createEnemy() {
       x * 0.33,
     );
     if (z > -0.65)
-      f.rod(0x39743d, [x * 0.38, 0.167, z * 0.336], [x * 0.54, -0.064, z * 0.457], [0.103, 0.003], 5);
+      f.rod(
+        0x39743d,
+        [x * 0.38, 0.167, z * 0.336],
+        [x * 0.54, -0.064, z * 0.457],
+        [0.103, 0.003],
+        5,
+      );
   }
   for (const s of sides) {
     f.oval(0x23404b, [s * 0.439, -0.148, -0.024], [0.115, 0.183, 0.15], s * 0.21);
@@ -257,13 +263,15 @@ export function createEnemy() {
       ],
       8,
     );
-    for (const toe of sides) shoe.oval(0x426364, [0.048 * toe, 0.093, -0.178], [0.057, 0.052, 0.069]);
+    for (const toe of sides)
+      shoe.oval(0x426364, [0.048 * toe, 0.093, -0.178], [0.057, 0.052, 0.069]);
     shoe.build(foot, coat);
     return foot;
   });
   function animate(time: number, walk: number, hit: number, direction = 1, crouch = 0) {
     const beat = time * 10;
-    const bounce = (Math.sin(time * 3.4) * 0.013 + walk * Math.abs(Math.cos(beat)) * 0.064) * (1 - hit);
+    const bounce =
+      (Math.sin(time * 3.4) * 0.013 + walk * Math.abs(Math.cos(beat)) * 0.064) * (1 - hit);
     const bend = direction * hit;
     // The coat belongs to this one creature. Its neighbors keep their own colors.
     coat.emissiveIntensity = THREE.MathUtils.smoothstep(hit, 0.32, 0.98) * 0.81 + crouch * 0.26;

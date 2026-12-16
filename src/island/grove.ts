@@ -39,7 +39,17 @@ class Surfaces {
     const sc = typeof shade === 'number' ? shade : shade[2];
     this.vertices.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
     const { r, g, b: blue } = color;
-    this.colors.push(r * sa, g * sa, blue * sa, r * sb, g * sb, blue * sb, r * sc, g * sc, blue * sc);
+    this.colors.push(
+      r * sa,
+      g * sa,
+      blue * sa,
+      r * sb,
+      g * sb,
+      blue * sb,
+      r * sc,
+      g * sc,
+      blue * sc,
+    );
   }
 
   join(bottom: Point[], top: Point[], color: Tint, [low, high]: [number, number]) {
@@ -115,7 +125,10 @@ class GroveTile {
   private readonly cream = new THREE.Color('#f8deaa');
   private state = 0;
 
-  constructor(palette: GrovePalette, private readonly heightAt?: TerrainField) {
+  constructor(
+    palette: GrovePalette,
+    private readonly heightAt?: TerrainField,
+  ) {
     this.leaves = palette.leaves.map((c) => new THREE.Color(c));
     this.flowers = palette.flowers.map((c) => new THREE.Color(c));
     this.bark = new THREE.Color(palette.bark);
@@ -275,7 +288,12 @@ class GroveTile {
         .clone()
         .lerp(pick(leaves), 0.45)
         .multiplyScalar(0.72 + 0.16 * i);
-      this.pineTier(center, [h * width * (1 - 0.16 * i), h * (0.33 - i * 0.029)], color, a + i * 0.74);
+      this.pineTier(
+        center,
+        [h * width * (1 - 0.16 * i), h * (0.33 - i * 0.029)],
+        color,
+        a + i * 0.74,
+      );
     }
   }
 

@@ -89,12 +89,24 @@ function flash(vertex: Vertex, { phase, t }: Burst) {
     const angle = 0.68 + (i * tau) / flashRays + Math.sin(i * 3.64 + phase) * 0.09;
     const length = (i % 4 === 0 ? 0.364 : i % 2 ? 0.141 : 0.232) * reach;
     streak(vertex, angle, {
-      start: 0, end: length, width: 0.031 * strength, z: 0,
-      head: gold, tail: amber, alpha: strength, widest: 0.18,
+      start: 0,
+      end: length,
+      width: 0.031 * strength,
+      z: 0,
+      head: gold,
+      tail: amber,
+      alpha: strength,
+      widest: 0.18,
     });
     streak(vertex, angle, {
-      start: -0.018, end: length * 0.86, width: 0.019 * strength, z: 0.004,
-      head: white, tail: white, alpha: strength, widest: 0.2,
+      start: -0.018,
+      end: length * 0.86,
+      width: 0.019 * strength,
+      z: 0.004,
+      head: white,
+      tail: white,
+      alpha: strength,
+      widest: 0.2,
     });
   }
 }
@@ -108,12 +120,23 @@ function sparks(vertex: Vertex, { phase, t }: Burst, n: number) {
     const z = 0.029 + progress * 0.11 * Math.cos(i * 4);
     const k = 1 - progress;
     streak(vertex, a, {
-      start: r - 0.161 * k, end: r, width: 0.015 * k, z,
-      head: i % 3 ? lemon : white, tail: amber, alpha: k,
+      start: r - 0.161 * k,
+      end: r,
+      width: 0.015 * k,
+      z,
+      head: i % 3 ? lemon : white,
+      tail: amber,
+      alpha: k,
     });
     if (i % 4 === 0) {
       streak(vertex, a, {
-        start: r - 0.063 * k, end: r, width: 0.008 * k, z, head: white, tail: gold, alpha: k,
+        start: r - 0.063 * k,
+        end: r,
+        width: 0.008 * k,
+        z,
+        head: white,
+        tail: gold,
+        alpha: k,
       });
     }
   }
@@ -151,8 +174,12 @@ function leaf(vertex: Vertex, gravity: T.Vector3, { phase, t }: Burst, i: number
 // 492 vertices together, all written into the same reusable buffers.
 function makeHit(index: number, { root, material, eye, view, toEye }: HitContext) {
   const geo = new T.BufferGeometry();
-  const points = new T.BufferAttribute(new Float32Array(maxVertices * 3), 3).setUsage(T.DynamicDrawUsage);
-  const colors = new T.BufferAttribute(new Float32Array(maxVertices * 4), 4).setUsage(T.DynamicDrawUsage);
+  const points = new T.BufferAttribute(new Float32Array(maxVertices * 3), 3).setUsage(
+    T.DynamicDrawUsage,
+  );
+  const colors = new T.BufferAttribute(new Float32Array(maxVertices * 4), 4).setUsage(
+    T.DynamicDrawUsage,
+  );
   geo.setAttribute('position', points);
   geo.setAttribute('color', colors);
   const mesh = new T.Mesh(geo, material);

@@ -190,10 +190,20 @@ function aim(from: number, to: number, rate: number) {
 }
 function guardPitch(e: map.Point) {
   const d = map.dist(e, heroPos);
-  return Math.atan2(0.83 + map.height(heroPos.x, heroPos.z) - map.height(e.x, e.z), Math.max(d, 1.86));
+  return Math.atan2(
+    0.83 + map.height(heroPos.x, heroPos.z) - map.height(e.x, e.z),
+    Math.max(d, 1.86),
+  );
 }
 function target() {
-  return selectTarget(heroPos, yaw, firstPerson ? tilt : undefined, enemies, map.height, world.pass);
+  return selectTarget(
+    heroPos,
+    yaw,
+    firstPerson ? tilt : undefined,
+    enemies,
+    map.height,
+    world.pass,
+  );
 }
 function attack() {
   swing.press();
@@ -215,10 +225,10 @@ function strike() {
   const knockback = e.health ? 0.96 : 1.54;
   e.dx = dx * knockback;
   e.dz = dz * knockback;
-  impacts.burst(
-    new T.Vector3(e.x - dx * 0.28, map.height(e.x, e.z) + 0.65, e.z - dz * 0.28),
-    { defeated: !e.health, reverse: swing.reverse },
-  );
+  impacts.burst(new T.Vector3(e.x - dx * 0.28, map.height(e.x, e.z) + 0.65, e.z - dz * 0.28), {
+    defeated: !e.health,
+    reverse: swing.reverse,
+  });
   hitStop = e.health ? 0.06 : 0.085;
   reticle.classList.add('hit');
   if (!respawn && enemies.every((e) => !e.health)) {
@@ -274,7 +284,8 @@ function moveHero({ x, z }: map.Point) {
   } else if (destination) {
     // A corner of a tree can intersect a segment between two clear grid points.
     const next = waypoints[0];
-    if (map.dist(heroPos, next) < cornerRadius && world.pass(next.x, next.z)) Object.assign(heroPos, next);
+    if (map.dist(heroPos, next) < cornerRadius && world.pass(next.x, next.z))
+      Object.assign(heroPos, next);
     else stopWalk();
   } else if (world.pass(x, heroPos.z)) heroPos.x = x;
   else if (world.pass(heroPos.x, z)) heroPos.z = z;
@@ -289,7 +300,7 @@ function walk(dt: number) {
   if (destination) tilt = aim(tilt, 0.18, dt * 4);
   const speed = keys.run ? movementSpeed.run : movementSpeed.walk;
   const step = dt * (destination ? movementSpeed.guide : speed);
-  const direction = destination ? guideDirection(destination) ?? manual : manual;
+  const direction = destination ? (guideDirection(destination) ?? manual) : manual;
   const mag = Math.hypot(direction.x, direction.z);
   if (mag > walkDeadzone) {
     const angle = Math.atan2(-direction.x, -direction.z);
@@ -361,7 +372,10 @@ const returnHome = { speed: 2.1, stopDistance: 0, keepApart: false };
 
 function moveGuard(e: Guard, goal: map.Point, movement: typeof chase, dt: number) {
   const a = Math.atan2(e.x - goal.x, e.z - goal.z);
-  const step = Math.min(dt * movement.speed, Math.max(0, map.dist(e, goal) - movement.stopDistance));
+  const step = Math.min(
+    dt * movement.speed,
+    Math.max(0, map.dist(e, goal) - movement.stopDistance),
+  );
   const next = { x: e.x - Math.sin(a) * step, z: e.z - Math.cos(a) * step };
   if (movement.keepApart) separate(e, next, dt);
   if (world.pass(next.x, next.z)) {

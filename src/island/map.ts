@@ -95,7 +95,8 @@ export const trail: TerrainField = (x, z) => {
     }
   return Math.sqrt(best);
 };
-export const inCave: TerrainField<boolean> = (x, z) => z < -3.3 && z > -13.6 && Math.abs(x - 10) < 3.4;
+export const inCave: TerrainField<boolean> = (x, z) =>
+  z < -3.3 && z > -13.6 && Math.abs(x - 10) < 3.4;
 export const walkable: Passable = (x, z) => {
   if (shore(x, z) < 0.6) return false;
   const dx = Math.abs(x - 10);

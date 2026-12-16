@@ -169,7 +169,11 @@ function ivy(outside: Batch, rand: Rand) {
     const drop = 4 + Math.floor(rand() * 8);
     let previous = new V(x, y, -1.71);
     for (let j = 1; j < drop; j++) {
-      const p = new V(x + Math.sin(i + j * 0.61) * 0.105, y - j * 0.22, -1.09 + Math.sin(j) * 0.062);
+      const p = new V(
+        x + Math.sin(i + j * 0.61) * 0.105,
+        y - j * 0.22,
+        -1.09 + Math.sin(j) * 0.062,
+      );
       const tip = new V(p.x + (j % 2 ? -0.23 : 0.23), p.y - 0.143, p.z + 0.096);
       outside.triangle(previous, p, tip, [vine, fern, vine]);
       previous = p;
@@ -204,7 +208,8 @@ function crystals(inside: Batch, glow: Batch, clusters: Cluster[], rand: Rand) {
   }
 
   function halo(p: Point, radius: number, tint: Tint) {
-    const rim = (a: number) => new V(p.x + Math.cos(a) * radius, p.y + Math.sin(a) * radius * 1.23, p.z);
+    const rim = (a: number) =>
+      new V(p.x + Math.cos(a) * radius, p.y + Math.sin(a) * radius * 1.23, p.z);
     for (let i = 0; i < 16; i++) {
       glow.triangle(p, rim((i * tau) / 16), rim(((i + 1) * tau) / 16), [tint, black, black]);
     }
@@ -234,11 +239,7 @@ function growCluster([x, z, h, tint]: Cluster, crystal: Crystal, halo: Halo, ran
   }
 }
 
-export function buildCave(
-  scene: THREE.Scene,
-  rockColor: string,
-  height: TerrainField,
-): void {
+export function buildCave(scene: THREE.Scene, rockColor: string, height: TerrainField): void {
   const outside = new Batch(),
     inside = new Batch(),
     glow = new Batch();

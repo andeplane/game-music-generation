@@ -37,7 +37,12 @@ function paintLand(scene: T.Scene, look: Look) {
       .lerp(path, 1 - map.smooth(0.75, 1.36, p + 0.12 * Math.sin(z * 1.75)))
       .lerp(sand, 1 - map.smooth(5, 8, edge));
     c.multiplyScalar(
-      shade * (1 - 0.72 * map.smooth(3.3, 2.7, Math.abs(x - 10)) * map.smooth(-2, -6, z) * map.smooth(-14, -12, z)),
+      shade *
+        (1 -
+          0.72 *
+            map.smooth(3.3, 2.7, Math.abs(x - 10)) *
+            map.smooth(-2, -6, z) *
+            map.smooth(-14, -12, z)),
     );
     tones.push(c.r, c.g, c.b);
   }
@@ -96,8 +101,12 @@ function placeTrees(random: Random) {
 }
 
 function clearForPatch({ x, z }: map.Point) {
-  return map.walkable(x, z) && map.shore(x, z) >= 6 && map.trail(x, z) >= 1.05 &&
-    !(x > 6 && x < 14 && z < -2 && z > -15);
+  return (
+    map.walkable(x, z) &&
+    map.shore(x, z) >= 6 &&
+    map.trail(x, z) >= 1.05 &&
+    !(x > 6 && x < 14 && z < -2 && z > -15)
+  );
 }
 
 function placePatches(random: Random) {
@@ -235,7 +244,9 @@ export function buildWorld(scene: T.Scene, look: Look) {
   const pass: map.Passable = (x, z) =>
     map.walkable(x, z) &&
     !trees.some(
-      (tree) => Math.abs(tree.x - x) < 0.7 && map.dist(tree, { x, z }) < map.clamp(tree.size * 0.064, 0.42, 0.7),
+      (tree) =>
+        Math.abs(tree.x - x) < 0.7 &&
+        map.dist(tree, { x, z }) < map.clamp(tree.size * 0.064, 0.42, 0.7),
     );
   return { pass, flag, trees };
 }
