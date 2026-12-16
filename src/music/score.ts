@@ -257,11 +257,21 @@ function random(seed: number, ...parts: (number | string)[]) {
   };
 }
 const pick = <T>(rng: () => number, list: readonly T[]) => list[Math.floor(rng() * list.length)];
-const mod = (x: number, n: number) => ((x % n) + n) % n;
-const degree = (scale: Scale, n: number) => 62 + 12 * Math.floor(n / 7) + scales[scale][mod(n, 7)];
-const fold = (n: number, bottom: number, top: number) => {
-  while (n < bottom) n += 12;
-  while (n > top) n -= 12;
+const semitones = 12;
+const scaleDegrees = 7;
+const tonicD = 62;
+const transposeOffsets = [0, -2, 3, -3, 2, 1, 4, -4] as const;
+const referenceSeed = 71;
+const mod = (
+  x: number,
+  n: typeof semitones | typeof scaleDegrees | typeof transposeOffsets.length,
+) => ((x % n) + n) % n;
+const degree = (scale: Scale, n: number) =>
+  tonicD + semitones * Math.floor(n / scaleDegrees) + scales[scale][mod(n, scaleDegrees)];
+type Register = [bottom: number, top: number];
+const fold = (n: number, [bottom, top]: Register) => {
+  while (n < bottom) n += semitones;
+  while (n > top) n -= semitones;
   return n;
 };
 
@@ -318,7 +328,8 @@ const rhythms: [at: number, len: number][][] = [
 ];
 
 // Keep a single tonic across an entire visit, including overlays.
-export const transpose = (seed: number) => [0, -2, 3, -3, 2, 1, 4, -4][mod(seed - 71, 8)];
+export const transpose = (seed: number) =>
+  transposeOffsets[mod(seed - referenceSeed, transposeOffsets.length)];
 export function harmony(id: Mood, seed: number, bar: number, visit = 0, track: Track = 'lantern') {
   if (!Object.hasOwn(moods, id)) throw Error('Unknown mood');
   const m = moods[id],
@@ -342,10 +353,9 @@ export function harmony(id: Mood, seed: number, bar: number, visit = 0, track: T
 
 type Play = (
   voice: Voice,
-  at: number,
-  len: number,
+  timing: Pick<Note, 'at' | 'len'>,
   midi: number,
-  amp: number,
+  velocity: number,
   articulation?: Note['articulation'],
 ) => void;
 
@@ -373,7 +383,21 @@ function returnPerformance(measure: ReturnBar, position: Measure, put: Play) {
   // decide independently for each phrase so successive laps diverge.
   const alternate = bar % 32 < 4 ? (seed + visit + lap) % 2 === 0 : phrasing() < 0.5;
   const line = alternate && measure.answer ? measure.answer : measure.cello;
-  return { measure, id, scale, bar, put, step, entry, touch, cadence, release, hush, strength, line };
+  return {
+    measure,
+    id,
+    scale,
+    bar,
+    put,
+    step,
+    entry,
+    touch,
+    cadence,
+    release,
+    hush,
+    strength,
+    line,
+  };
 }
 
 function playReturn(measure: ReturnBar, position: Measure, put: Play) {
@@ -383,7 +407,7 @@ function playReturn(measure: ReturnBar, position: Measure, put: Play) {
   playPianoAnswer(performance);
   const { id, cadence, entry, scale } = performance;
   if (id === 'wonder' && !cadence) {
-    put('bells', entry(0.43), 1.8, degree(scale, measure.root + 7), 0.21);
+    put('bells', { at: entry(0.43), len: 1.8 }, degree(scale, measure.root + 7), 0.21);
   }
 }
 
@@ -404,8 +428,7 @@ function playCelloLine(performance: ReturnPerformance) {
     const fresh = i === 0 && (step === 0 || at > 0.45);
     put(
       'cello',
-      at,
-      end - at,
+      { at, len: end - at },
       degree(scale, pitch - 7),
       strength * weight,
       fresh ? 'sustain' : 'legato',
@@ -421,17 +444,23 @@ function playLowStrings(performance: ReturnPerformance) {
     if (id === 'battle' || id === 'chase') {
       // Keep the sung line intact. Let the low strings drive the pursuit.
       const beat = id === 'battle' ? 3 : 2.5;
-      const fifth = fold(degree(scale, measure.root + 4), 32, 43);
-      put('bass', at, beat - 0.4, low, strength * 0.85, 'detached');
-      put('bass', entry(beat), 1.7, fifth, strength * 0.68, 'detached');
+      const fifth = fold(degree(scale, measure.root + 4), [32, 43]);
+      put('bass', { at, len: beat - 0.4 }, low, strength * 0.85, 'detached');
+      put('bass', { at: entry(beat), len: 1.7 }, fifth, strength * 0.68, 'detached');
     } else {
       const end = release - (cadence ? 0.35 : 0.56 + 0.48 * touch());
-      put('bass', at, end - at, low, strength * 0.54, 'sustain');
+      put('bass', { at, len: end - at }, low, strength * 0.54, 'sustain');
     }
   }
   if (measure.viola !== undefined && !hush) {
     const at = entry(0.28 + 0.3 * touch());
-    put('strings', at, release - at - 0.15, degree(scale, measure.viola), strength * 0.41, 'sustain');
+    put(
+      'strings',
+      { at, len: release - at - 0.15 },
+      degree(scale, measure.viola),
+      strength * 0.41,
+      'sustain',
+    );
   }
 }
 
@@ -446,7 +475,7 @@ function playPianoAnswer(performance: ReturnPerformance) {
   for (const [i, [beat, pitch]] of piano.entries()) {
     const at = entry(beat);
     const len = Math.min(release - at, solo ? 1.62 : 2.7 + touch() * 0.68);
-    put('piano', at, len, degree(scale, pitch), strength * weight * (1 - 0.09 * i));
+    put('piano', { at, len }, degree(scale, pitch), strength * weight * (1 - 0.09 * i));
   }
 }
 
@@ -456,16 +485,22 @@ function writtenPerformance(position: Measure) {
     step = bar % 8,
     cycle = Math.floor(bar / 8);
   const rng = random(seed, track, id, visit, bar, 'players');
-  const pitch = (offset: number, lo: number) =>
-    fold(degree(scale, (root > 3 ? root - 7 : root) + offset), lo, lo + 19);
+  const pitch = (offset: number, { floor }: { floor: number }) =>
+    fold(degree(scale, (root > 3 ? root - 7 : root) + offset), [floor, floor + 19]);
   const night = ['mystery', 'suspense', 'scary'].includes(id);
   const fast = ['chase', 'battle', 'triumph', 'adventure'].includes(id);
   const quietIntro = !night && !fast;
   const thin = cycle % 4 === 2 && step % 2;
   const rest = step === 7 && !fast;
-  const put: Play = (voice, at, len, midi, amp, articulation) => {
+  const put: Play = (voice, { at, len }, midi, amp, articulation) => {
     const key = voice === 'drums' ? midi : midi + transpose(seed);
-    const note = { voice, at, len, midi: key, velocity: Math.min(0.97, amp * (0.95 + rng() * 0.1)) };
+    const note = {
+      voice,
+      at,
+      len,
+      midi: key,
+      velocity: Math.min(0.97, amp * (0.95 + rng() * 0.1)),
+    };
     notes.push(articulation ? { ...note, articulation } : note);
   };
   return { ...position, notes, step, cycle, rng, pitch, night, fast, quietIntro, thin, rest, put };
@@ -498,7 +533,7 @@ function arrangePiece(
 function playBass(piece: WrittenPiece, performance: WrittenPerformance) {
   const { scale, root, night, step, track, quietIntro, rest } = performance;
   if (track === 'north' && step % 2 && quietIntro) return;
-  const pedal = night && step % 4 !== 3 ? 38 : fold(degree(scale, root), 31, 42);
+  const pedal = night && step % 4 !== 3 ? 38 : fold(degree(scale, root), [31, 42]);
   for (const t of piece.bass) {
     if (t && (rest || night)) continue;
     playBassBeat(performance, { t, pedal });
@@ -508,8 +543,14 @@ function playBass(piece: WrittenPiece, performance: WrittenPerformance) {
 function playBassBeat(performance: WrittenPerformance, { t, pedal }: { t: number; pedal: number }) {
   const { track, put, pitch, fast, night } = performance;
   if (track === 'shoals')
-    put('cello', t, 0.79, t ? pitch(4, 38) : fold(pedal, 36, 48), t ? 0.41 : 0.62, 'spiccato');
-  else put('bass', t, fast ? 2.68 : 5.68, pedal, night ? 0.65 : 0.42);
+    put(
+      'cello',
+      { at: t, len: 0.79 },
+      t ? pitch(4, { floor: 38 }) : fold(pedal, [36, 48]),
+      t ? 0.41 : 0.62,
+      'spiccato',
+    );
+  else put('bass', { at: t, len: fast ? 2.68 : 5.68 }, pedal, night ? 0.65 : 0.42);
 }
 
 function playStringBed(piece: WrittenPiece, performance: WrittenPerformance) {
@@ -517,7 +558,12 @@ function playStringBed(piece: WrittenPiece, performance: WrittenPerformance) {
   if (thin || (rest && track !== 'north')) return;
   if (track === 'reef' && step < 2 && quietIntro) return;
   for (const [i, n] of piece.bed.entries()) {
-    put('strings', 0.04 * i, 5.95, pitch(n, i === 2 ? 61 : 50), track === 'north' ? 0.4 : 0.24);
+    put(
+      'strings',
+      { at: 0.04 * i, len: 5.95 },
+      pitch(n, { floor: i === 2 ? 61 : 50 }),
+      track === 'north' ? 0.4 : 0.24,
+    );
   }
 }
 
@@ -538,9 +584,8 @@ function playWrittenFigure(
   const { track, pitch, rng, night, put } = performance;
   put(
     voice,
-    at + 0.018 * rng(),
-    track === 'harbor' ? 0.96 : 1.9,
-    pitch(offset, track === 'north' ? 65 : 49),
+    { at: at + 0.018 * rng(), len: track === 'harbor' ? 0.96 : 1.9 },
+    pitch(offset, { floor: track === 'north' ? 65 : 49 }),
     night ? 0.2 : track === 'harbor' ? 0.36 : 0.32,
   );
 }
@@ -550,7 +595,11 @@ function playMotif(piece: WrittenPiece, performance: WrittenPerformance) {
   const row = motif(piece, seed, bar, visit);
   const short = id === 'playful' || id === 'chase';
   const tail = cycle % 4 === 3 && step >= 4;
-  const count = rest ? 1 : thin || (night && step % 2 === 1) ? Math.ceil(row.length / 2) : row.length;
+  const count = rest
+    ? 1
+    : thin || (night && step % 2 === 1)
+      ? Math.ceil(row.length / 2)
+      : row.length;
   const echo = tail || id === 'wonder';
   for (let i = 0; i < count; i++) {
     const [at, offset] = row[i];
@@ -575,23 +624,25 @@ function playMelodyNote(piece: WrittenPiece, performance: WrittenPerformance, no
   const { at, offset, next, count, i, short, echo } = note;
   const len = short ? Math.min(lead === 'strings' ? 1.2 : 0.69, next - at) : next - at;
   const lo = piece.low + (night && lead !== 'cello' ? -8 : 0);
-  const key = pitch(offset, lo);
+  const key = pitch(offset, { floor: lo });
   put(
     lead,
-    at + 0.019 * rng(),
-    len,
+    { at: at + 0.019 * rng(), len },
     key,
     (night ? 0.47 : lead === 'strings' ? 0.77 : 0.65) * (1 - (0.2 * i) / count),
   );
   if (echo && i === 0 && lead !== 'bells')
-    put('bells', at + 0.095, 1.6, fold(key, 66, 82), 0.26);
+    put('bells', { at: at + 0.095, len: 1.6 }, fold(key, [66, 82]), 0.26);
 }
 
 const pursuitBeats: Partial<Record<Mood, number[]>> = {
   chase: [0, 1, 1.5, 3, 4, 5],
   battle: [0, 1.5, 2, 3, 4.5],
 };
-const lanternCelloBeats: Partial<Record<Mood, number[]>> = { ...pursuitBeats, suspense: [0, 0.75, 3, 3.75] };
+const lanternCelloBeats: Partial<Record<Mood, number[]>> = {
+  ...pursuitBeats,
+  suspense: [0, 0.75, 3, 3.75],
+};
 const lanternDrumBeats: Partial<Record<Mood, number[]>> = {
   battle: [0, 1.5, 2, 3, 4, 4.5, 5],
   chase: [0, 1, 2.5, 3, 4, 5.5],
@@ -613,21 +664,28 @@ function playPulse(lead: Voice, performance: WrittenPerformance) {
   const support = lead !== 'cello' && track !== 'shoals' && id !== 'playful';
   for (const t of pulses) {
     const strong = t % 3 === 0;
-    put('drums', t, 0.7, drumKey(id, t), strong ? 0.6 : 0.33);
+    put('drums', { at: t, len: 0.7 }, drumKey(id, t), strong ? 0.6 : 0.33);
     if (support)
-      put('cello', t, 0.69, pitch(strong ? 0 : 4, 37), strong ? 0.51 : 0.34, 'spiccato');
+      put(
+        'cello',
+        { at: t, len: 0.69 },
+        pitch(strong ? 0 : 4, { floor: 37 }),
+        strong ? 0.51 : 0.34,
+        'spiccato',
+      );
   }
-  if (id === 'triumph' || id === 'adventure') put('harp', 2.52, 1.85, pitch(7, 60), 0.42);
+  if (id === 'triumph' || id === 'adventure')
+    put('harp', { at: 2.52, len: 1.85 }, pitch(7, { floor: 60 }), 0.42);
 }
 
 function playNight(performance: WrittenPerformance) {
   const { id, put, notes } = performance;
   if (id === 'mystery') return playChimes(performance);
   for (const t of id === 'scary' ? [0, 0.72, 3, 3.72] : [0, 0.88])
-    put('drums', t, 0.83, t % 1 ? 43 : 41, t % 1 ? 0.39 : 0.75);
+    put('drums', { at: t, len: 0.83 }, t % 1 ? 43 : 41, t % 1 ? 0.39 : 0.75);
   if (id === 'scary') {
-    put('strings', 0.56, 5.3, 63, 0.4);
-    put('strings', 1.72, 3.97, 69, 0.35);
+    put('strings', { at: 0.56, len: 5.3 }, 63, 0.4);
+    put('strings', { at: 1.72, len: 3.97 }, 69, 0.35);
     notes[notes.length - 1].bend = -90;
   }
 }
@@ -635,17 +693,19 @@ function playNight(performance: WrittenPerformance) {
 // Leave space for the piano's answer. Chimes belong in its rests.
 function playChimes(performance: WrittenPerformance) {
   const { track, step, pitch, put } = performance;
-  if (track !== 'return') put('bells', 3.44, 1.7, pitch(8, 65), 0.31);
-  else if (step === 2 || step === 5) put('bells', step === 2 ? 4.1 : 2.72, 1.7, pitch(8, 65), 0.155);
+  if (track !== 'return') put('bells', { at: 3.44, len: 1.7 }, pitch(8, { floor: 65 }), 0.31);
+  else if (step === 2 || step === 5)
+    put('bells', { at: step === 2 ? 4.1 : 2.72, len: 1.7 }, pitch(8, { floor: 65 }), 0.155);
 }
 
 function playCadence(performance: WrittenPerformance) {
   const { id, track, step, pitch, put, rest } = performance;
   if (id === 'sorrow' || id === 'relief')
-    put('strings', 0.37, 5.44, pitch(id === 'sorrow' ? 2 : 4, 51), 0.35);
+    put('strings', { at: 0.37, len: 5.44 }, pitch(id === 'sorrow' ? 2 : 4, { floor: 51 }), 0.35);
   if (id === 'relief' && (track !== 'return' || step % 2 === 1))
-    put('harp', 3.1, 2.36, pitch(7, 62), track === 'return' ? 0.24 : 0.4);
-  if (rest && track !== 'return') put('strings', 0.02, 6.14, pitch(4, 53), 0.34);
+    put('harp', { at: 3.1, len: 2.36 }, pitch(7, { floor: 62 }), track === 'return' ? 0.24 : 0.4);
+  if (rest && track !== 'return')
+    put('strings', { at: 0.02, len: 6.14 }, pitch(4, { floor: 53 }), 0.34);
 }
 
 export function compose(
@@ -682,7 +742,7 @@ function lanternPerformance(position: Measure) {
     phrase = Math.floor(bar / 4);
   const rng = random(seed, id, visit, bar, 'performance');
   const lineRng = random(seed, id, visit, phrase, 'melody');
-  const put: Play = (voice, at, len, midi, velocity, articulation) => {
+  const put: Play = (voice, { at, len }, midi, velocity, articulation) => {
     notes.push({
       ...(articulation && { articulation }),
       voice,
@@ -705,8 +765,23 @@ function lanternPerformance(position: Measure) {
   const form = section % 4;
   const dyn = (0.86 + 0.14 * Math.sin((Math.PI * step) / 7)) * [1, 1.05, 0.78, 0.96][form];
   return {
-    ...position, m, notes, step, phrase, rng, lineRng, put, chord,
-    pulse, night, soft, light, tension, breath, form, dyn,
+    ...position,
+    m,
+    notes,
+    step,
+    phrase,
+    rng,
+    lineRng,
+    put,
+    chord,
+    pulse,
+    night,
+    soft,
+    light,
+    tension,
+    breath,
+    form,
+    dyn,
   };
 }
 
@@ -714,15 +789,14 @@ type LanternPerformance = ReturnType<typeof lanternPerformance>;
 
 function playLanternBass(performance: LanternPerformance) {
   const { chord, light, step, night, soft, pulse, dyn, put } = performance;
-  const bass = fold(chord(0), 31, 42);
+  const bass = fold(chord(0), [31, 42]);
 
   // A bass pedal unifies the darkest passages. Change articulation and register
   // to separate steady exploration from pursuit, even at the same tempo.
   if (!light || step % 2 === 0)
     put(
       'bass',
-      0,
-      pulse ? 2.3 : 5.5,
+      { at: 0, len: pulse ? 2.3 : 5.5 },
       night && step % 4 !== 3 ? 38 : bass,
       (night ? 0.75 : soft ? 0.42 : 0.62) * dyn,
     );
@@ -734,13 +808,12 @@ function playLanternCello(performance: LanternPerformance) {
   if (breath) return;
   put(
     'cello',
-    0,
-    step % 3 === 1 ? 3.74 : 5.65,
-    fold(chord(0), 38, 49),
+    { at: 0, len: step % 3 === 1 ? 3.74 : 5.65 },
+    fold(chord(0), [38, 49]),
     night ? 0.68 : 0.43,
     'sustain',
   );
-  if (step % 3 === 1) put('cello', 4, 1.9, fold(chord(4), 43, 56), 0.41, 'legato');
+  if (step % 3 === 1) put('cello', { at: 4, len: 1.9 }, fold(chord(4), [43, 56]), 0.41, 'legato');
 }
 
 function playCelloPulse(performance: LanternPerformance) {
@@ -748,8 +821,14 @@ function playCelloPulse(performance: LanternPerformance) {
   const pattern = lanternCelloBeats[id] ?? celloBeats;
   for (const t of pattern) {
     const accent = t % 3 === 0;
-    const key = id === 'suspense' ? 38 : fold(chord(accent ? 0 : 4), 38, 53);
-    put('cello', t, accent ? 0.84 : 0.37, key, (accent ? 0.7 : 0.36) * dyn, 'spiccato');
+    const key = id === 'suspense' ? 38 : fold(chord(accent ? 0 : 4), [38, 53]);
+    put(
+      'cello',
+      { at: t, len: accent ? 0.84 : 0.37 },
+      key,
+      (accent ? 0.7 : 0.36) * dyn,
+      'spiccato',
+    );
   }
 }
 
@@ -765,13 +844,13 @@ function playLanternStrings(performance: LanternPerformance) {
   if (light || (breath && !tension) || (form === 2 && step % 4 === 2)) return;
   const { shape, level } = stringVoicing(performance);
   for (let i = 0; i < shape.length; i++) {
-    const key = fold(chord(shape[i]), i === 2 ? 60 : 52, i === 2 ? 75 : 65);
-    put('strings', 0.034 * i, 5.78, key, level * dyn);
+    const key = fold(chord(shape[i]), [i === 2 ? 60 : 52, i === 2 ? 75 : 65]);
+    put('strings', { at: 0.034 * i, len: 5.78 }, key, level * dyn);
   }
   if (tension) {
     // Rise into a tritone above the pedal. The upper shadow slides into it.
-    put('strings', 0.8, 4.94, 80, 0.37);
-    put('strings', 1.6, 4.14, 81, 0.32);
+    put('strings', { at: 0.8, len: 4.94 }, 80, 0.37);
+    put('strings', { at: 1.6, len: 4.14 }, 81, 0.32);
   }
 }
 
@@ -779,10 +858,10 @@ function playLanternCadence(performance: LanternPerformance) {
   const { chord, tension, put, breath } = performance;
   // A breathing space with a quiet cadence. Hold the fifth into the next bar.
   if (breath && !tension) {
-    put('strings', 0.03, 6.38, fold(chord(4), 55, 66), 0.45);
-    put('strings', 0.15, 5.86, fold(chord(0), 58, 69), 0.33);
-    put('harp', 0.13, 3.82, fold(chord(0), 56, 67), 0.43);
-    put('piano', 2.88, 3.42, fold(chord(4), 62, 73), 0.34);
+    put('strings', { at: 0.03, len: 6.38 }, fold(chord(4), [55, 66]), 0.45);
+    put('strings', { at: 0.15, len: 5.86 }, fold(chord(0), [58, 69]), 0.33);
+    put('harp', { at: 0.13, len: 3.82 }, fold(chord(0), [56, 67]), 0.43);
+    put('piano', { at: 2.88, len: 3.42 }, fold(chord(4), [62, 73]), 0.34);
   }
 }
 
@@ -807,19 +886,18 @@ function figurePitch(
 ) {
   const n = Number(m.rhythm[t]);
   const index = turn && n > 0 ? (n === 2 ? 1 : 2) : n;
-  return fold(chord(figures[index]), night ? 46 : 54, night ? 65 : 73);
+  return fold(chord(figures[index]), [night ? 46 : 54, night ? 65 : 73]);
 }
 
 function playFigureBeat(performance: LanternPerformance, { t, key }: { t: number; key: number }) {
   const { id, light, put, m, rng, pulse, dyn } = performance;
   if (id === 'chase' || light) {
-    put('piano', t + 0.025, 0.53, key, t % 3 === 0 ? 0.47 : 0.28);
-    if (id === 'chase' && t % 3 === 1) put('piano', t + 0.52, 0.39, key + 12, 0.23);
+    put('piano', { at: t + 0.025, len: 0.53 }, key, t % 3 === 0 ? 0.47 : 0.28);
+    if (id === 'chase' && t % 3 === 1) put('piano', { at: t + 0.52, len: 0.39 }, key + 12, 0.23);
   } else {
     put(
       m.line === 'harp' ? 'piano' : 'harp',
-      t + 0.024 * rng(),
-      pulse ? 0.84 : 1.76,
+      { at: t + 0.024 * rng(), len: pulse ? 0.84 : 1.76 },
       key,
       (0.29 + (t % 3 === 0 ? 0.13 : 0)) * dyn,
     );
@@ -866,9 +944,8 @@ function playLanternTheme(performance: LanternPerformance) {
     const key = degree(scale, base + themeOffset(melody, i) + m.register);
     put(
       m.line,
-      at + 0.018 * rng(),
-      light ? Math.min(0.53, len) : len,
-      fold(key, m.line === 'bells' ? 65 : 46, m.line === 'bells' ? 88 : 82),
+      { at: at + 0.018 * rng(), len: light ? Math.min(0.53, len) : len },
+      fold(key, [m.line === 'bells' ? 65 : 46, m.line === 'bells' ? 88 : 82]),
       (0.66 - 0.045 * i) * dyn,
     );
   }
@@ -884,7 +961,12 @@ function playLanternAnswer(performance: LanternPerformance) {
     ]);
     for (const [i, n] of answer.entries()) {
       const at = 3 + i * 0.85;
-      put(m.line === 'bells' ? 'piano' : 'bells', at, 0.79, fold(chord(n), 65, 81), 0.29);
+      put(
+        m.line === 'bells' ? 'piano' : 'bells',
+        { at, len: 0.79 },
+        fold(chord(n), [65, 81]),
+        0.29,
+      );
     }
   }
 }
@@ -896,21 +978,21 @@ function playLanternPercussion(performance: LanternPerformance) {
   const beat = lanternDrumBeats[id] ?? downbeats;
   const weight = light || id === 'suspense' ? 0.5 : 1;
   for (const t of beat) {
-    put('drums', t, 0.65, drumKey(id, t), (t % 3 === 0 ? 0.74 : 0.39) * weight);
+    put('drums', { at: t, len: 0.65 }, drumKey(id, t), (t % 3 === 0 ? 0.74 : 0.39) * weight);
   }
 }
 
 function playTension({ step, rng, put }: LanternPerformance) {
   const t = pick(rng, [1, 2.5, 3, 4]);
-  put('bells', t, 0.7, pick(rng, [63, 75, 81, 87]), 0.29);
+  put('bells', { at: t, len: 0.7 }, pick(rng, [63, 75, 81, 87]), 0.29);
   for (const t of step % 3 === 2 ? [0, 0.67, 2.5, 3.2, 5] : [0, 0.76, 3, 3.76])
-    put('drums', t, 0.94, t % 1 ? 43 : 41, t % 1 ? 0.54 : 0.96);
+    put('drums', { at: t, len: 0.94 }, t % 1 ? 43 : 41, t % 1 ? 0.54 : 0.96);
 }
 
 function finishLantern(performance: LanternPerformance) {
   const { id, step, put, chord, tension, notes, seed } = performance;
   if (['triumph', 'wonder', 'relief'].includes(id) && step % 4 === 0)
-    put('bells', 0.07, 2, fold(chord(4), 77, 88), 0.38);
+    put('bells', { at: 0.07, len: 2 }, fold(chord(4), [77, 88]), 0.38);
   if (!tension && id !== 'suspense') return;
   const highStrings = 79 + transpose(seed);
   for (const note of notes) {
@@ -933,16 +1015,16 @@ export function pivotNotes(from: ScorePosition, to: ScorePosition, seconds: numb
   if (from.id === 'quiet') return [];
   const chord = ({ id, seed, bar, visit, track }: ScorePosition) => {
     const { root, scale } = harmony(id, seed, bar, visit, track);
-    return [0, 4, 2].map((delta) => mod(degree(scale, root + delta) + transpose(seed), 12));
+    return [0, 4, 2].map((delta) => mod(degree(scale, root + delta) + transpose(seed), semitones));
   };
   const a = chord(from);
   const b = to.id === 'quiet' ? a : chord(to);
   const shared = a.filter((x) => b.includes(x));
-  const distance = (x: number, y: number) => Math.min(mod(x - y, 12), mod(y - x, 12));
-  const nearest = Math.min(...b.flatMap((x) => a.map((y) => distance(x, y))));
+  const distance = (delta: number) => Math.min(mod(delta, semitones), mod(-delta, semitones));
+  const nearest = Math.min(...b.flatMap((x) => a.map((y) => distance(x - y))));
   const keys = shared.length
     ? shared
-    : b.filter((x) => a.some((y) => distance(x, y) === nearest)).slice(0, 1);
+    : b.filter((x) => a.some((y) => distance(x - y) === nearest)).slice(0, 1);
   // The cello has fallen silent by the end of a four-bar phrase. Bring
   // the common tone in underneath the next voice after that rest.
   const breath =
@@ -952,7 +1034,7 @@ export function pivotNotes(from: ScorePosition, to: ScorePosition, seconds: numb
   return keys.slice(0, 2).map((pitch, i) => ({
     voice: i ? 'cello' : 'strings',
     articulation: 'sustain',
-    midi: fold(48 + pitch, i ? 43 : 55, i ? 54 : 66),
+    midi: fold(48 + pitch, [i ? 43 : 55, i ? 54 : 66]),
     at: 0,
     len: seconds / unit,
     velocity: (i ? 0.29 : 0.52) * (breath ? 0.52 : 1),
@@ -972,7 +1054,7 @@ export function accent(
 ): Note[] {
   if (!Object.hasOwn(cues, key) || !(seconds >= 1.25 && seconds <= 5)) throw Error('Invalid cue');
   const { root, scale } = harmony(id, seed, bar, visit, track);
-  const d = (n: number) => fold(degree(scale, root + n), 58, 86);
+  const d = (n: number) => fold(degree(scale, root + n), [58, 86]);
   const leap = theme(seed, track)[0][1];
   const gestures: Record<
     Cue,
@@ -995,7 +1077,8 @@ export function accent(
     at: times[i] * span,
     len: ((times[i + 1] ?? 1) - times[i]) * span,
     midi: midi + transpose(seed),
-    velocity: (i === 0 ? 0.86 : i === pitches.length - 1 ? 0.76 : 0.61) * (key === 'loss' ? 0.78 : 1),
+    velocity:
+      (i === 0 ? 0.86 : i === pitches.length - 1 ? 0.76 : 0.61) * (key === 'loss' ? 0.78 : 1),
   }));
   notes.push({
     voice: answer,

@@ -11,7 +11,7 @@ function tracks(data: Uint8Array) {
     result: number[][] = [];
   assert.equal(file.toString('hex', 0, 10), '4d546864000000060001');
   assert.equal(file.readUInt16BE(12), 480);
-  for (let pos = 14; pos < file.length; ) {
+  for (let pos = 14; pos < file.length;) {
     assert.equal(file.toString('ascii', pos, pos + 4), 'MTrk');
     const end = pos + 8 + file.readUInt32BE(pos + 4);
     assert.ok(end <= file.length);

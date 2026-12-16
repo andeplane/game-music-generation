@@ -21,221 +21,255 @@ export interface GameMusicOptions {
   onChange?: (state: GameMusicState) => void;
 }
 
-function level(n: number) {
+type Level = number & { readonly __level: unique symbol };
+
+function level(n: number): Level {
   if (!Number.isFinite(n) || n < 0 || n > 1) throw RangeError('Expected a level from 0 to 1');
-  return n;
+  return n as Level;
 }
 
 function isCue(id: Mood | Cue): id is Cue {
   return Object.hasOwn(cues, id);
 }
 
-const variant = () => 1 + Math.floor(Math.random() * 999999);
+const maxVersion = 999999;
+const defaultVolume = 0.8;
+const defaultIntensity = 0.5;
+const rotationBars = 32;
+const pollMs = 25;
+const startupTimeoutMs = 5000;
+const runningState: AudioContextState = 'running';
+const closedState: AudioContextState = 'closed';
+const variant = () => 1 + Math.floor(Math.random() * maxVersion);
 
-/** Create one score per game. Call start from a user gesture to unlock Web Audio. */
-export function createGameMusic(options: GameMusicOptions = {}) {
-  let volume = level(options.volume ?? 0.8),
-    intensity = 0.5;
-  let mood: Mood = 'calm';
-  let history: Track[] = [];
-  let track = drawTrack(tracks).id;
-  let live: GameMusicState | undefined;
+// A session owns its audio graph and invalidates pending starts on pause or disposal.
+class GameSession {
+  private volume: Level;
+  private intensity = level(defaultIntensity);
+  private mood: Mood = 'calm';
+  private history: Track[] = [];
+  private track: Track;
+  private live: GameMusicState | undefined;
 
-  let ctx: AudioContext | undefined;
-  let loading: AbortController | undefined;
-  let bank: Promise<Bank> | undefined;
-  let band: Ensemble | undefined;
-  let music: Director | undefined;
-  let timer: ReturnType<typeof setInterval> | undefined;
-  let starting: Promise<void> | undefined;
-  let finishStart: (() => void) | undefined;
-  let retryUnlock: (() => void) | undefined;
-  let resumedAt = 0;
-  let suspending: Promise<void> | undefined;
-  let generation = 0,
-    disposed = false;
+  private ctx: AudioContext | undefined;
+  private loading: AbortController | undefined;
+  private bank: Promise<Bank> | undefined;
+  private band: Ensemble | undefined;
+  private music: Director | undefined;
+  private timer: ReturnType<typeof setInterval> | undefined;
+  private starting: Promise<void> | undefined;
+  private finishStart: (() => void) | undefined;
+  private retryUnlock: (() => void) | undefined;
+  private resumedAt = 0;
+  private suspending: Promise<void> | undefined;
+  private generation = 0;
+  private disposed = false;
+  private readonly options: GameMusicOptions;
 
-  function tick() {
-    if (!music || ctx?.state !== 'running' || timer === undefined) return;
-    music.pump();
+  constructor(options: GameMusicOptions) {
+    this.options = options;
+    this.volume = level(options.volume ?? defaultVolume);
+    this.track = drawTrack(tracks).id;
+  }
+
+  private tick() {
+    if (!this.music || this.ctx?.state !== runningState || this.timer === undefined) return;
+    this.music.pump();
     // Scheduling happens ahead of playback. Publish only once the audio clock
     // has crossed the bar boundary, including when resuming a pending change.
-    const bar = music.state().live;
+    const bar = this.music.state().live;
     if (!bar) return;
-    if (ctx.currentTime > resumedAt) finishStart?.();
-    if (live?.mood === bar.id && live.track === bar.track) return;
-    if (live?.track !== bar.track) history = rememberTrack(tracks, history, bar.track);
-    live = { mood: bar.id, track: bar.track };
-    options.onChange?.({ ...live });
+    if (this.ctx.currentTime > this.resumedAt) this.finishStart?.();
+    if (this.live?.mood === bar.id && this.live.track === bar.track) return;
+    if (this.live?.track !== bar.track)
+      this.history = rememberTrack(tracks, this.history, bar.track);
+    this.live = { mood: bar.id, track: bar.track };
+    this.options.onChange?.({ ...this.live });
   }
 
-  function stopTimer() {
-    clearInterval(timer);
-    timer = undefined;
+  private stopTimer() {
+    clearInterval(this.timer);
+    this.timer = undefined;
   }
 
-  async function release() {
-    stopTimer();
-    loading?.abort();
-    loading = undefined;
-    bank = undefined;
-    music?.dispose();
-    music = undefined;
-    band?.dispose();
-    band = undefined;
-    live = undefined;
-    const audio = ctx;
-    ctx = undefined;
-    suspending = undefined;
-    if (audio && audio.state !== 'closed') await audio.close();
+  private async release() {
+    this.stopTimer();
+    this.loading?.abort();
+    this.loading = undefined;
+    this.bank = undefined;
+    this.music?.dispose();
+    this.music = undefined;
+    this.band?.dispose();
+    this.band = undefined;
+    this.live = undefined;
+    const audio = this.ctx;
+    this.ctx = undefined;
+    this.suspending = undefined;
+    if (audio && audio.state !== closedState) await audio.close();
   }
 
-  async function activate(ticket: number) {
-    const audio = (ctx ??= new AudioContext());
+  private async activate(ticket: number) {
+    const audio = (this.ctx ??= new AudioContext());
     // A later, permitted gesture can unlock a still-pending resume request.
-    function unlock() {
+    const unlock = () => {
       return new Promise<void>((resolve, reject) => {
-        retryUnlock = () => {
+        this.retryUnlock = () => {
           void audio.resume().then(resolve, reject);
         };
-        retryUnlock();
+        this.retryUnlock();
       });
-    }
+    };
     const unlocking = unlock();
-    if (!bank) {
+    if (!this.bank) {
       const request = new AbortController();
-      loading = request;
-      bank = loadBank(audio, request.signal, options.baseUrl).catch((error) => {
+      this.loading = request;
+      this.bank = loadBank(audio, request.signal, this.options.baseUrl).catch((error) => {
         // A failed download during pause must be retryable on the next gesture.
-        if (loading === request) bank = undefined;
+        if (this.loading === request) this.bank = undefined;
         throw error;
       });
     }
-    const [samples] = await Promise.all([bank, unlocking, suspending]);
-    if (ticket !== generation) return;
+    const [samples] = await Promise.all([this.bank, unlocking, this.suspending]);
+    if (ticket !== this.generation) return;
     // Some browsers ignore resume() while suspend() is still pending.
-    if (audio.state !== 'running') await unlock();
-    if (ticket !== generation) return;
-    if (audio.state !== 'running') throw Error('Audio is suspended. Start from a user gesture.');
-    if (!music) {
-      band = ensemble(audio, audio.destination, samples);
-      band.mix(intensity, null, volume);
-      music = director(audio, band.play, {
-        track,
-        mood,
-        seed: variant(),
-        trackBars: 32,
-        onTransition: band.transition,
-        nextTrack() {
-          track = drawTrack(tracks, history).id;
-          return { track, seed: variant() };
-        },
-      });
-      music.start();
-    }
-    resumedAt = audio.currentTime;
-    timer = setInterval(tick, 25);
+    if (audio.state !== runningState) await unlock();
+    if (ticket !== this.generation) return;
+    if (audio.state !== runningState) throw Error('Audio is suspended. Start from a user gesture.');
+    if (!this.music) this.beginPerformance(audio, samples);
+    this.resumedAt = audio.currentTime;
+    this.timer = setInterval(() => this.tick(), pollMs);
   }
 
-  function cancelStart() {
-    generation++;
-    finishStart?.();
-    finishStart = undefined;
-    retryUnlock = undefined;
-    starting = undefined;
+  private beginPerformance(audio: AudioContext, samples: Bank) {
+    this.band = ensemble(audio, audio.destination, samples);
+    this.band.mix(this.intensity, null, this.volume);
+    this.music = director(audio, this.band.play, {
+      track: this.track,
+      mood: this.mood,
+      seed: variant(),
+      trackBars: rotationBars,
+      onTransition: this.band.transition,
+      nextTrack: () => {
+        this.track = drawTrack(tracks, this.history).id;
+        return { track: this.track, seed: variant() };
+      },
+    });
+    this.music.start();
   }
 
-  function start(): Promise<void> {
-    if (disposed) return Promise.reject(Error('Music has been disposed'));
-    if (starting) {
-      if (ctx?.state !== 'running') retryUnlock?.();
-      return starting;
+  private cancelStart() {
+    this.generation++;
+    this.finishStart?.();
+    this.finishStart = undefined;
+    this.retryUnlock = undefined;
+    this.starting = undefined;
+  }
+
+  start(): Promise<void> {
+    if (this.disposed) return Promise.reject(Error('Music has been disposed'));
+    if (this.starting) {
+      if (this.ctx?.state !== runningState) this.retryUnlock?.();
+      return this.starting;
     }
-    if (timer !== undefined && ctx?.state === 'running') return Promise.resolve();
-    stopTimer();
-    const ticket = ++generation;
+    if (this.timer !== undefined && this.ctx?.state === runningState) return Promise.resolve();
+    this.stopTimer();
+    const ticket = ++this.generation;
     let deadline: ReturnType<typeof setTimeout>;
     // Count the first live bar (or resumed clock) as success. A successful
     // resume() alone does not guarantee that the device is rendering audio.
-    starting = new Promise<void>((resolve, reject) => {
-      finishStart = resolve;
-      deadline = setTimeout(() => reject(Error('Audio startup timed out')), 5000);
-      activate(ticket).catch(reject);
+    this.starting = new Promise<void>((resolve, reject) => {
+      this.finishStart = resolve;
+      deadline = setTimeout(() => reject(Error('Audio startup timed out')), startupTimeoutMs);
+      this.activate(ticket).catch(reject);
     })
       .catch((error) => {
-        if (ticket !== generation) return;
-        cancelStart();
+        if (ticket !== this.generation) return;
+        this.cancelStart();
         // Release synchronously detaches the graph. Never block a retry on
         // close() from a stalled audio device.
-        void release().catch(() => {});
+        void this.release().catch(() => {});
         throw error;
       })
       .finally(() => {
         clearTimeout(deadline);
-        if (ticket === generation) cancelStart();
+        if (ticket === this.generation) this.cancelStart();
       });
-    return starting;
+    return this.starting;
   }
 
-  function pause(): Promise<void> {
+  pause(): Promise<void> {
     // A pending download may finish while paused. Keep its samples for resume
     // and invalidate the old start request so it cannot start the director.
-    cancelStart();
-    stopTimer();
-    if (!ctx || ctx.state === 'closed') return Promise.resolve();
-    const audio = ctx;
-    suspending = audio.suspend().catch(async (error) => {
-      if (audio !== ctx) return;
-      await release();
+    this.cancelStart();
+    this.stopTimer();
+    if (!this.ctx || this.ctx.state === closedState) return Promise.resolve();
+    const audio = this.ctx;
+    this.suspending = audio.suspend().catch(async (error) => {
+      if (audio !== this.ctx) return;
+      await this.release();
       throw error;
     });
-    return suspending;
+    return this.suspending;
   }
 
-  function setMood(id: Mood) {
+  setMood(id: Mood) {
     if (!Object.hasOwn(moods, id)) throw Error('Unknown mood');
-    mood = id;
-    music?.setMood(id);
+    this.mood = id;
+    this.music?.setMood(id);
   }
 
-  function setTrack(id: Track) {
+  setTrack(id: Track) {
     pieceFor(id);
-    if (track === id) return;
-    track = id;
-    music?.setTrack(track, variant());
+    if (this.track === id) return;
+    this.track = id;
+    this.music?.setTrack(this.track, variant());
   }
 
   /** One-shot accents are dropped when paused, loading or on cooldown. */
-  function react(key: Cue): boolean {
+  react(key: Cue): boolean {
     if (!Object.hasOwn(cues, key)) throw Error('Unknown cue');
-    return timer !== undefined && !!music?.react(key);
+    return this.timer !== undefined && !!this.music?.react(key);
   }
 
-  function handle(event: GameEvent): boolean {
+  handle(event: GameEvent): boolean {
     if (!Object.hasOwn(events, event)) throw Error('Unknown game event');
     const value = events[event];
-    if (isCue(value)) return react(value);
-    setMood(value);
+    if (isCue(value)) return this.react(value);
+    this.setMood(value);
     return true;
   }
 
-  function setVolume(n: number) {
-    volume = level(n);
-    band?.mix(intensity, null, volume);
+  setVolume(n: number) {
+    this.volume = level(n);
+    this.band?.mix(this.intensity, null, this.volume);
   }
 
-  function setIntensity(n: number) {
-    intensity = level(n);
-    band?.mix(intensity, null, volume);
+  setIntensity(n: number) {
+    this.intensity = level(n);
+    this.band?.mix(this.intensity, null, this.volume);
   }
 
-  function dispose(): Promise<void> {
-    disposed = true;
-    cancelStart();
-    return release();
+  dispose(): Promise<void> {
+    this.disposed = true;
+    this.cancelStart();
+    return this.release();
   }
+}
 
-  return { start, setMood, handle, react, setVolume, setIntensity, setTrack, pause, dispose };
+/** Create one score per game. Call start from a user gesture to unlock Web Audio. */
+export function createGameMusic(options: GameMusicOptions = {}) {
+  const session = new GameSession(options);
+  return {
+    start: session.start.bind(session),
+    setMood: session.setMood.bind(session),
+    handle: session.handle.bind(session),
+    react: session.react.bind(session),
+    setVolume: session.setVolume.bind(session),
+    setIntensity: session.setIntensity.bind(session),
+    setTrack: session.setTrack.bind(session),
+    pause: session.pause.bind(session),
+    dispose: session.dispose.bind(session),
+  };
 }
 
 export type GameMusic = ReturnType<typeof createGameMusic>;

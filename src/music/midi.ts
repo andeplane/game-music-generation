@@ -126,7 +126,10 @@ function eventsFor(part: Part) {
 }
 
 function bigEndian(value: number, width: 2 | typeof tempoBytes | typeof lengthBytes) {
-  return Array.from({ length: width }, (_, i) => (value >>> ((width - i - 1) * byteBits)) & byteMask);
+  return Array.from(
+    { length: width },
+    (_, i) => (value >>> ((width - i - 1) * byteBits)) & byteMask,
+  );
 }
 
 // Variable-length quantity, most significant group first.
@@ -175,8 +178,12 @@ export function encodeMidi(
 
   const duration = bars.length * ticksPerBar;
   const bytes = [
-    ...textEncoder.encode('MThd'), ...bigEndian(headerSize, lengthBytes),
-    0, 1, ...bigEndian(parts.size + 1, 2), ...bigEndian(ticksPerQuarter, 2),
+    ...textEncoder.encode('MThd'),
+    ...bigEndian(headerSize, lengthBytes),
+    0,
+    1,
+    ...bigEndian(parts.size + 1, 2),
+    ...bigEndian(ticksPerQuarter, 2),
   ];
   writeTrack(bytes, name, duration, () => {
     bytes.push(0, meta, tempo, tempoBytes, ...bigEndian(micros, tempoBytes));
