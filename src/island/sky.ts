@@ -2,12 +2,15 @@ import * as T from 'three';
 import type { Look } from './looks';
 import { seeded } from './map';
 
-export function atmosphere(scene: T.Scene, look: Look) {
-  const night = look.id === 'moon',
-    sunset = look.id === 'ember',
-    square = look.shape === 'block';
-  const horizon = new T.Color(look.horizon);
-  scene.fog = new T.FogExp2(horizon, night ? 0.016 : 0.0128);
+type SkyStyle = {
+  look: Look;
+  horizon: T.Color;
+  night: boolean;
+  sunset: boolean;
+  square: boolean;
+};
+
+function lighting(scene: T.Scene, { look, night, sunset }: SkyStyle) {
   const sun = new T.DirectionalLight(look.light, night ? 1.8 : sunset ? 2.05 : 1.77);
   sun.position.set(-24, sunset ? 19 : 36, 15);
   sun.castShadow = true;
@@ -23,6 +26,9 @@ export function atmosphere(scene: T.Scene, look: Look) {
     ),
     sun,
   );
+}
+
+function skyDome(scene: T.Scene, { look, horizon, night, square }: SkyStyle) {
   const sky = new T.Mesh(
     new T.SphereGeometry(220, 48, 20),
     new T.ShaderMaterial({
@@ -60,27 +66,35 @@ export function atmosphere(scene: T.Scene, look: Look) {
   );
   sky.renderOrder = -10;
   scene.add(sky);
-  const random = seeded(659);
+  return sky;
+}
+
+function cloudLayer(scene: T.Scene, { night, sunset, square }: SkyStyle, random: () => number) {
+  const groups = 16;
+  const pieces = 6;
   const matrix = new T.Object3D();
   const clouds = new T.InstancedMesh(
     square ? new T.BoxGeometry(1.5, 1.5, 1.5) : new T.DodecahedronGeometry(1, 0),
     new T.MeshBasicMaterial({ color: night ? '#534c89' : sunset ? '#ffcf9c' : '#fff9ec', fog: false }),
-    96,
+    groups * pieces,
   );
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < groups; i++) {
     const a = i * 0.3927 + 0.08,
       h = 18 + random() * 25;
-    for (let j = 0; j < 6; j++) {
+    for (let j = 0; j < pieces; j++) {
       const u = a + random() * 0.22;
       matrix.position.set(Math.sin(u) * 110, h + random() * 2, Math.cos(u) * 110);
       matrix.scale.set(6 + random() * 9, 0.7 + random() ** 2 * 3, 4 + random() * 5);
       matrix.rotation.y = u;
       matrix.updateMatrix();
-      clouds.setMatrixAt(i * 6 + j, matrix.matrix);
+      clouds.setMatrixAt(i * pieces + j, matrix.matrix);
     }
   }
   scene.add(clouds);
+  return clouds;
+}
 
+function ocean(scene: T.Scene, { look, horizon }: SkyStyle) {
   const water = new T.PlaneGeometry(342, 342);
   water.rotateX(-Math.PI / 2);
   const clock = { value: 0 };
@@ -110,7 +124,10 @@ export function atmosphere(scene: T.Scene, look: Look) {
     }),
   );
   scene.add(sea);
+  return clock;
+}
 
+function particles(scene: T.Scene, { look, night }: SkyStyle, random: () => number) {
   const motes = new Float32Array((night || look.id === 'bloom' ? 1400 : 600) * 3);
   for (let i = 0; i < motes.length; i += 3) {
     motes[i] = random() * 65 - 32;
@@ -130,6 +147,22 @@ export function atmosphere(scene: T.Scene, look: Look) {
     }),
   );
   scene.add(dust);
+  return dust;
+}
+
+export function atmosphere(scene: T.Scene, look: Look) {
+  const night = look.id === 'moon',
+    sunset = look.id === 'ember',
+    square = look.shape === 'block';
+  const horizon = new T.Color(look.horizon);
+  scene.fog = new T.FogExp2(horizon, night ? 0.016 : 0.0128);
+  const style = { look, horizon, night, sunset, square };
+  lighting(scene, style);
+  const sky = skyDome(scene, style);
+  const random = seeded(659);
+  const clouds = cloudLayer(scene, style, random);
+  const clock = ocean(scene, style);
+  const dust = particles(scene, style, random);
   return (camera: T.Camera, t: number) => {
     sky.position.copy(camera.position);
     clouds.rotation.y = t * 0.0015;

@@ -1,22 +1,16 @@
 import './style.css';
 import { pieces, tracks, type Track } from '../music/pieces';
 import { drawTrack, rememberTrack } from '../music/playlist';
-import {
-  arrangement,
-  barTime,
-  bpm,
-  cues,
-  events,
-  moods,
-  tour,
-  voices,
-  type Cue,
-  type GameEvent,
-  type Mood,
-  type Voice,
-} from '../music/score';
+import * as score from '../music/score';
+import type { Cue, GameEvent, Mood, Voice } from '../music/score';
 import { ensemble, loadBank, type Ensemble } from '../music/ensemble';
-import { director, type Bar, type Director, type DirectorState, type Timing } from '../music/director';
+import {
+  director,
+  type Bar,
+  type Director,
+  type DirectorState,
+  type Timing,
+} from '../music/director';
 import { encodeMidi } from '../music/midi';
 import { sea } from './sea';
 
@@ -72,9 +66,21 @@ const shapes = {
   loss: 'M3 5L10 12 14 8 21 18M14 18H21V11',
   success: 'M4 12L10 18 20 6',
 };
+const strokeWidth = { pause: 4, default: 1.8 };
+const maxVersion = 999999;
+const fullPercent = 100;
+const noticeMs = 1450;
+const startupTimeoutMs = 5000;
+const refreshMs = 40;
+const reactionMs = 460;
+const exportBars = 32;
+const downloadLifetimeMs = 10000;
+const restMood: Mood = 'quiet';
+const runningState: AudioContextState = 'running';
+
 const icon = (id: keyof typeof shapes) =>
   '<svg viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" stroke-width="' +
-  (id === 'pause' ? 4 : 1.8) +
+  (id === 'pause' ? strokeWidth.pause : strokeWidth.default) +
   '" stroke-linecap="round" stroke-linejoin="round" fill="' +
   (['play', 'stop'].includes(id) ? 'currentColor' : 'none') +
   '"><path d="' +
@@ -116,11 +122,16 @@ function savePref(key: string, value: unknown) {
 }
 
 const isTrack = (id: unknown): id is Track => typeof id === 'string' && Object.hasOwn(pieces, id);
-const isMood = (id: unknown): id is Mood => typeof id === 'string' && Object.hasOwn(moods, id);
-const isCue = (id: unknown): id is Cue => typeof id === 'string' && Object.hasOwn(cues, id);
+const isMood = (id: unknown): id is Mood =>
+  typeof id === 'string' && Object.hasOwn(score.moods, id);
+const isCue = (id: unknown): id is Cue => typeof id === 'string' && Object.hasOwn(score.cues, id);
 const validVersion = (n: unknown): n is number =>
-  typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 && n <= 999999;
-const variant = () => 1 + (crypto.getRandomValues(new Uint32Array(1))[0] % 999999);
+  typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 && n <= maxVersion;
+const variant = () => 1 + (crypto.getRandomValues(new Uint32Array(1))[0] % maxVersion);
+
+function savedVisit(value: unknown) {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0;
+}
 
 function readPin() {
   const saved = readPref('pin');
@@ -134,13 +145,7 @@ function readPin() {
   )
     return;
   const mood: Mood = 'mood' in saved && isMood(saved.mood) ? saved.mood : 'calm';
-  const visit =
-    'visit' in saved &&
-    typeof saved.visit === 'number' &&
-    Number.isSafeInteger(saved.visit) &&
-    saved.visit >= 0
-      ? saved.visit
-      : 0;
+  const visit = 'visit' in saved ? savedVisit(saved.visit) : 0;
   return { track: saved.track, seed: saved.seed, mood, visit };
 }
 
@@ -221,7 +226,7 @@ function saveBar(bar: Bar) {
 function rememberLive(live?: Bar) {
   if (!live || live.position === lastCommit) return;
   lastCommit = live.position;
-  if (live.id === 'quiet') return;
+  if (live.id === restMood) return;
   if (live.track === track && live.seed === seed) heard = true;
   if (history.at(-1) !== live.track) {
     history = rememberTrack(tracks, history, live.track);
@@ -254,7 +259,7 @@ view.pin.onclick = () => {
   notice(pinned ? 'Pinned · ' + pieces[track].name : 'Shuffle on');
 };
 
-function addButton(group: string, html: string, action: () => void) {
+function addButton(group: 'moods' | 'reactions' | 'parts', html: string, action: () => void) {
   const node = document.createElement('button');
   node.innerHTML = html;
   node.onclick = action;
@@ -265,8 +270,8 @@ function addButton(group: string, html: string, action: () => void) {
 const moodButtons = new Map<Mood, HTMLButtonElement>([['quiet', view.quiet]]);
 const voiceButtons = new Map<Voice, HTMLButtonElement>();
 const cueButtons = new Map<Cue, HTMLButtonElement>();
-for (const [id, mood] of Object.entries(moods)) {
-  if (!isMood(id) || id === 'quiet') continue;
+for (const [id, mood] of Object.entries(score.moods)) {
+  if (!isMood(id) || id === restMood) continue;
   const node = addButton(
     'moods',
     '<b><i></i>' + mood.name + '</b><small>' + mood.hint + '</small>',
@@ -276,13 +281,13 @@ for (const [id, mood] of Object.entries(moods)) {
   node.dataset.mood = id;
   moodButtons.set(id, node);
 }
-for (const [id, label] of Object.entries(cues)) {
+for (const [id, label] of Object.entries(score.cues)) {
   if (!isCue(id)) continue;
   const node = addButton('reactions', icon(id) + label, () => react(id));
   node.dataset.cue = id;
   cueButtons.set(id, node);
 }
-for (const role of voices) {
+for (const role of score.voices) {
   const node = addButton('parts', role[0].toUpperCase() + role.slice(1), () => {
     solo = solo === role ? null : role;
     updateMix();
@@ -326,15 +331,16 @@ function updateMix() {
   for (const input of [view.volume, view.energy]) {
     input.style.setProperty('--val', input.value + '%');
   }
-  band?.mix(view.energy.valueAsNumber / 100, solo, view.volume.valueAsNumber / 100);
-  for (const [voice, node] of voiceButtons) node.setAttribute('aria-pressed', String(voice === solo));
+  band?.mix(view.energy.valueAsNumber / fullPercent, solo, view.volume.valueAsNumber / fullPercent);
+  for (const [voice, node] of voiceButtons)
+    node.setAttribute('aria-pressed', String(voice === solo));
 }
 
 function notice(text: string) {
   window.clearTimeout(message);
   view.toast.textContent = text;
   view.toast.classList.add('visible');
-  message = window.setTimeout(() => view.toast.classList.remove('visible'), 1450);
+  message = window.setTimeout(() => view.toast.classList.remove('visible'), noticeMs);
 }
 
 function put(node: HTMLElement, text: string) {
@@ -347,33 +353,64 @@ function setPressed(node: HTMLButtonElement, value: boolean) {
   }
 }
 
+function nextBar(live: Bar) {
+  if (live.track !== track) return pieces[track].name;
+  if (live.seed !== seed) return 'Version ' + seed;
+  if (live.id !== target) return score.moods[target].name;
+}
+
+function tourStatus(state: DirectorState | undefined, id: Mood, clock: AudioContext) {
+  const nextMood = score.moods[score.tour[(score.tour.indexOf(id) + 1) % score.tour.length]];
+  const label = 'Next  →  ' + nextMood.name;
+  if (state?.next === undefined || !state.live) return label;
+  const remaining =
+    state.timing.tourBars - 1 - (state.live.position - state.routeStart) - (state.pending ? 1 : 0);
+  const seconds = Math.max(
+    1,
+    Math.ceil(state.next - clock.currentTime + remaining * score.barTime),
+  );
+  return label + ' in ' + seconds + 's';
+}
+
+function idleStatus(description: string) {
+  return heard && !pinned ? 'Play shuffles · Pin to replay' : description + ' · Press Play';
+}
+
 function status(state: DirectorState | undefined, id: Mood, description: string) {
-  const live = state?.live;
   if (unlocking && !music) return 'Preparing the instruments…';
-  if (live && (id !== target || live.seed !== seed || live.track !== track)) {
-    const next =
-      live.track !== track
-        ? pieces[track].name
-        : live.seed !== seed
-          ? 'Version ' + seed
-          : moods[target].name;
-    return 'Next bar  →  ' + next;
-  }
-  if (!ctx) return heard && !pinned ? 'Play shuffles · Pin to replay' : description + ' · Press Play';
-  if (ctx.state !== 'running') return 'Resume when you’re ready.';
+  const next = state?.live && nextBar(state.live);
+  if (next) return 'Next bar  →  ' + next;
+  if (!ctx) return idleStatus(description);
+  if (ctx.state !== runningState) return 'Resume when you’re ready.';
   if (solo) return 'Solo · ' + solo + '   /   Choose again to clear';
-  if (touring) {
-    const nextMood = moods[tour[(tour.indexOf(id) + 1) % tour.length]];
-    let countdown = '';
-    if (state?.next !== undefined && live) {
-      const remaining =
-        state.timing.tourBars - 1 - (live.position - state.routeStart) - (state.pending ? 1 : 0);
-      const seconds = Math.max(1, Math.ceil(state.next - ctx.currentTime + remaining * barTime));
-      countdown = ' in ' + seconds + 's';
-    }
-    return 'Next  →  ' + nextMood.name + countdown;
+  if (touring) return tourStatus(state, id, ctx);
+  return id === restMood ? 'Music is resting. Try a reaction.' : description + ' · ' + seed;
+}
+
+function drawTransport() {
+  const active = ctx?.state === runningState;
+  const label = unlocking ? 'Starting' : active ? 'Pause' : ctx ? 'Resume' : 'Play';
+  if (!view.play.firstElementChild || view.play.textContent !== label) {
+    view.play.innerHTML = icon(active ? 'pause' : 'play') + label;
   }
-  return id === 'quiet' ? 'Music is resting. Try a reaction.' : description + ' · ' + seed;
+  view.play.disabled = !!unlocking;
+  view.stop.disabled = !ctx && !unlocking;
+}
+
+function drawControls(id: Mood) {
+  drawTransport();
+  view.export.disabled = id === restMood;
+  if (view.pin.getAttribute('aria-pressed') !== String(pinned)) {
+    setPressed(view.pin, pinned);
+    view.pin.innerHTML = icon('pin') + (pinned ? 'Pinned' : 'Pin');
+  }
+  view.rotate.disabled = pinned || touring;
+}
+
+function playbackMode() {
+  if (!ctx) return 'Ready';
+  if (ctx.state !== runningState) return 'Paused';
+  return touring ? 'Mood tour' : 'Now playing';
 }
 
 function draw() {
@@ -384,26 +421,13 @@ function draw() {
     touring = state.tour;
   }
   rememberLive(live);
-  if (target !== 'quiet') previous = target;
+  if (target !== restMood) previous = target;
   const id = live?.id ?? target;
-  const mood = moods[id];
-  const active = ctx?.state === 'running';
-  const label = unlocking ? 'Starting' : active ? 'Pause' : ctx ? 'Resume' : 'Play';
-  if (!view.play.firstElementChild || view.play.textContent !== label) {
-    view.play.innerHTML = icon(active ? 'pause' : 'play') + label;
-  }
-  view.play.disabled = !!unlocking;
-  view.stop.disabled = !ctx && !unlocking;
-  view.export.disabled = id === 'quiet';
+  const mood = score.moods[id];
+  drawControls(id);
   const playing = pieces[live?.track ?? track];
   put(view.title, playing.name);
-  if (view.pin.getAttribute('aria-pressed') !== String(pinned)) {
-    setPressed(view.pin, pinned);
-    view.pin.innerHTML = icon('pin') + (pinned ? 'Pinned' : 'Pin');
-  }
-  view.rotate.disabled = pinned || touring;
-  const mode = !ctx ? 'Ready' : !active ? 'Paused' : touring ? 'Mood tour' : 'Now playing';
-  put(view.badge, mood.name + '  /  ' + mode);
+  put(view.badge, mood.name + '  /  ' + playbackMode());
   put(view.status, status(state, id, playing.description));
   put(
     view.now,
@@ -411,7 +435,7 @@ function draw() {
       ' · Version ' +
       (live?.seed ?? seed) +
       ' · 6/8 · ' +
-      bpm +
+      score.bpm +
       ' BPM · Variation ' +
       ((live?.visit ?? replayVisit) + 1) +
       ' · Bar ' +
@@ -424,8 +448,9 @@ function draw() {
   }
   for (const [key, node] of moodButtons) setPressed(node, target === key);
   setPressed(view.tour, touring);
-  const elapsed = live && ctx ? Math.max(0, Math.min(1, (ctx.currentTime - live.start) / barTime)) : 0;
-  view.progress.style.width = elapsed * 100 + '%';
+  const elapsed =
+    live && ctx ? Math.max(0, Math.min(1, (ctx.currentTime - live.start) / score.barTime)) : 0;
+  view.progress.style.width = elapsed * fullPercent + '%';
 }
 
 function stop() {
@@ -449,80 +474,84 @@ function stop() {
 
 async function start(): Promise<boolean> {
   if (unlocking) return unlocking;
-  if (ctx?.state === 'running' && music) return true;
+  if (ctx?.state === runningState && music) return true;
   if (document.hidden) return false;
-  if (!ctx && heard && !pinned && target !== 'quiet') {
+  if (!ctx && heard && !pinned && target !== restMood) {
     const next = nextChoice();
     requestPiece(next.track, next.seed);
   }
 
   // A stopped or superseded load must never start playing after its await.
   const mine = ++ticket;
-  unlocking = (async () => {
-    // Yield once so even a synchronous constructor failure clears the lock.
-    await Promise.resolve();
-    if (mine !== ticket) return false;
-    const startupTimeout = window.setTimeout(() => {
-      if (mine !== ticket) return;
-      stop();
-      put(view.status, 'Audio did not start. Press Play to retry.');
-    }, 5000);
-    try {
-      ctx ??= new AudioContext();
-      await ctx.resume();
-      if (mine !== ticket) return false;
-      if (document.hidden) {
-        stop();
-        return false;
-      }
-      if (!music) {
-        loading = new AbortController();
-        const bank = await loadBank(ctx, loading.signal);
-        if (mine !== ticket) return false;
-        // Keep the controller until Stop so the optional sample download can be cancelled.
-        if (document.hidden) {
-          stop();
-          return false;
-        }
-        band = ensemble(ctx, ctx.destination, bank);
-        updateMix();
-        music = director(ctx, band.play, {
-          mood: target,
-          seed,
-          track,
-          trackBars: rotation(),
-          nextTrack: nextChoice,
-          onBar: saveBar,
-          initialVisit: pinned ? replayVisit : 0,
-          timing: timing(),
-          onTransition: band.transition,
-          onLate: (event) => console.warn('Audio gap', event),
-        });
-        music.setTour(touring);
-        music.start();
-        timer = window.setInterval(() => {
-          music?.pump();
-          draw();
-        }, 40);
-      }
-      return true;
-    } catch (error) {
-      if (mine === ticket) {
-        stop();
-        put(view.status, 'Could not start audio. Press Play to retry.');
-        console.error(error);
-      }
-      return false;
-    } finally {
-      window.clearTimeout(startupTimeout);
-      if (mine === ticket) {
-        unlocking = undefined;
-        draw();
-      }
-    }
-  })();
+  unlocking = unlock(mine);
   draw();
   return unlocking;
+}
+
+function canContinue(mine: number) {
+  if (mine !== ticket) return false;
+  if (!document.hidden) return true;
+  stop();
+  return false;
+}
+
+async function prepareMusic(audio: AudioContext, mine: number) {
+  // Keep the controller until Stop so the optional sample download can be cancelled.
+  loading = new AbortController();
+  const bank = await loadBank(audio, loading.signal);
+  if (!canContinue(mine)) return false;
+  band = ensemble(audio, audio.destination, bank);
+  updateMix();
+  music = director(audio, band.play, {
+    mood: target,
+    seed,
+    track,
+    trackBars: rotation(),
+    nextTrack: nextChoice,
+    onBar: saveBar,
+    initialVisit: pinned ? replayVisit : 0,
+    timing: timing(),
+    onTransition: band.transition,
+    onLate: (event) => console.warn('Audio gap', event),
+  });
+  music.setTour(touring);
+  music.start();
+  timer = window.setInterval(() => {
+    music?.pump();
+    draw();
+  }, refreshMs);
+  return true;
+}
+
+async function unlock(mine: number) {
+  // Yield once so even a synchronous constructor failure clears the lock.
+  await Promise.resolve();
+  if (mine !== ticket) return false;
+  const startupTimeout = window.setTimeout(() => {
+    if (mine !== ticket) return;
+    stop();
+    put(view.status, 'Audio did not start. Press Play to retry.');
+  }, startupTimeoutMs);
+  try {
+    ctx ??= new AudioContext();
+    await ctx.resume();
+    if (!canContinue(mine)) return false;
+    if (music) return true;
+    return await prepareMusic(ctx, mine);
+  } catch (error) {
+    if (mine === ticket) {
+      stop();
+      put(view.status, 'Could not start audio. Press Play to retry.');
+      console.error(error);
+    }
+    return false;
+  } finally {
+    window.clearTimeout(startupTimeout);
+    if (mine === ticket) {
+      unlocking = undefined;
+      draw();
+    }
+  }
 }
 
 async function pause() {
@@ -530,7 +559,7 @@ async function pause() {
     stop();
     return;
   }
-  if (!ctx || ctx.state !== 'running') return;
+  if (!ctx || ctx.state !== runningState) return;
   const mine = ticket;
   try {
     await ctx.suspend();
@@ -555,10 +584,10 @@ async function react(id: Cue) {
     notice('Let the last cue ring');
     return;
   }
-  notice(cues[id]);
+  notice(score.cues[id]);
   const node = cueButtons.get(id);
   node?.classList.add('hit');
-  window.setTimeout(() => node?.classList.remove('hit'), 460);
+  window.setTimeout(() => node?.classList.remove('hit'), reactionMs);
 }
 
 function changeSeed(n: number) {
@@ -571,19 +600,27 @@ function changeSeed(n: number) {
 
 function download() {
   const current = music?.state().live ?? { id: target, track, seed, visit: replayVisit };
-  if (current.id === 'quiet') return;
-  const name = ['Tides', current.track, current.id, current.seed, 'v' + (current.visit + 1)].join('-');
-  const bars = arrangement(current.id, current.seed, 32, current.visit, current.track);
-  const blob = new Blob([encodeMidi(bars, { bpm, name })], { type: 'audio/midi' });
+  if (current.id === restMood) return;
+  const name = ['Tides', current.track, current.id, current.seed, 'v' + (current.visit + 1)].join(
+    '-',
+  );
+  const bars = score.arrangement(
+    current.id,
+    current.seed,
+    exportBars,
+    current.visit,
+    current.track,
+  );
+  const blob = new Blob([encodeMidi(bars, { bpm: score.bpm, name })], { type: 'audio/midi' });
   const anchor = document.createElement('a');
   anchor.href = URL.createObjectURL(blob);
   anchor.download = name + '.mid';
   anchor.click();
-  window.setTimeout(() => URL.revokeObjectURL(anchor.href), 10000);
-  notice('Saved 32 bars · ' + moods[current.id].name);
+  window.setTimeout(() => URL.revokeObjectURL(anchor.href), downloadLifetimeMs);
+  notice('Saved ' + exportBars + ' bars · ' + score.moods[current.id].name);
 }
 
-view.play.onclick = () => (ctx?.state === 'running' ? pause() : start());
+view.play.onclick = () => (ctx?.state === runningState ? pause() : start());
 view.stop.onclick = stop;
 view.tour.onclick = () => {
   touring = !touring;
@@ -591,12 +628,13 @@ view.tour.onclick = () => {
   if (touring) void start();
   draw();
 };
-view.quiet.onclick = () => choose(target === 'quiet' ? previous : 'quiet');
+view.quiet.onclick = () => choose(target === restMood ? previous : 'quiet');
 view.fresh.onclick = () => {
-  changeSeed((seed + variant()) % 1000000);
+  changeSeed((seed + variant()) % (maxVersion + 1));
   void start();
 };
-view.seed.onchange = () => changeSeed(/^\d{1,6}$/.test(view.seed.value) ? Number(view.seed.value) : NaN);
+view.seed.onchange = () =>
+  changeSeed(/^\d{1,6}$/.test(view.seed.value) ? Number(view.seed.value) : NaN);
 view.seed.onkeydown = (event) => {
   if (event.key === 'Enter') view.seed.blur();
 };
@@ -645,12 +683,12 @@ const preview = Object.freeze({
   },
   react(id: Cue) {
     if (!music?.react(id)) return false;
-    notice(cues[id]);
+    notice(score.cues[id]);
     return true;
   },
   handle(event: GameEvent): boolean {
-    if (!Object.hasOwn(events, event)) throw new Error('Unknown game event');
-    const action = events[event];
+    if (!Object.hasOwn(score.events, event)) throw new Error('Unknown game event');
+    const action = score.events[event];
     return isCue(action) ? window.tides.react(action) : window.tides.setMood(action);
   },
   state: () => music?.state(),

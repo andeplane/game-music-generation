@@ -1,12 +1,15 @@
+const minTracksToVaryOpener = 3;
+const isId = (value: unknown): value is string => typeof value === 'string';
+
 // History contains the current cycle in play order. Keep a completed cycle
 // until the next draw so even a page reload can avoid repeating its ending.
 function cycle<T extends string>(ids: readonly T[], history: unknown) {
-  if (!Array.isArray(ids) || !ids.length || ids.some((id) => typeof id !== 'string' || !id))
+  if (!Array.isArray(ids) || !ids.length || ids.some((id) => !isId(id) || !id))
     throw Error('Expected a nonempty list of track IDs');
   const tracks = new Set<T>(ids);
   const heard = new Set<T>();
   const known: ReadonlySet<string> = tracks;
-  const isTrack = (id: unknown): id is T => typeof id === 'string' && known.has(id);
+  const isTrack = (id: unknown): id is T => isId(id) && known.has(id);
   if (Array.isArray(history)) {
     for (const id of history) {
       if (!isTrack(id)) continue;
@@ -29,7 +32,8 @@ export function drawTrack<T extends string>(
       first = heard.values().next().value;
     // With at least three tracks, also vary the opener between cycles.
     choices = [...tracks].filter(
-      (id) => (tracks.size === 1 || id !== last) && (tracks.size < 3 || id !== first),
+      (id) =>
+        (tracks.size === 1 || id !== last) && (tracks.size < minTracksToVaryOpener || id !== first),
     );
     heard.clear();
   }

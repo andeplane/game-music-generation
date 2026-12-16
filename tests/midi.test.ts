@@ -11,7 +11,7 @@ function tracks(data: Uint8Array) {
     result: number[][] = [];
   assert.equal(file.toString('hex', 0, 10), '4d546864000000060001');
   assert.equal(file.readUInt16BE(12), 480);
-  for (let pos = 14; pos < file.length; ) {
+  for (let pos = 14; pos < file.length;) {
     assert.equal(file.toString('ascii', pos, pos + 4), 'MTrk');
     const end = pos + 8 + file.readUInt32BE(pos + 4);
     assert.ok(end <= file.length);
@@ -77,4 +77,22 @@ test('keeps tails and sub-tick attacks, omits muted voices, rejects invalid note
   );
   assert.throws(() => encodeMidi(bars, { bpm: 0 }));
   assert.throws(() => encodeMidi([]));
+});
+
+test('large tick offsets and long UTF-8 names use variable-length quantities', () => {
+  const name = '海'.repeat(43);
+  const pickup = Array.from({ length: 12 }, () => []);
+  const [conductor, piano] = tracks(encodeMidi([...pickup, [note]], { name }));
+  assert.deepEqual(conductor.slice(0, 5), [0, 255, 3, 0x81, 1]);
+  assert.deepEqual(conductor.slice(5, 5 + 129), [...Buffer.from(name)]);
+  // Twelve bars at 1440 ticks per bar require three groups of seven bits.
+  assert.deepEqual(piano.slice(12, 18), [0x81, 0x87, 0, 0x90, 60, 64]);
+});
+
+test('validates notes before removing muted ones and reports the offending bar', () => {
+  assert.throws(
+    () => encodeMidi([[], [{ ...note, midi: -1, velocity: 0 }]]),
+    /Invalid MIDI note in bar 2/,
+  );
+  assert.throws(() => encodeMidi([[{ ...note, len: 2_000_000 }]]), /too long/);
 });
