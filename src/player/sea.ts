@@ -1,3 +1,15 @@
+const starSeed = 834;
+const randomMultiplier = 16807;
+const uint32Range = 4294967296;
+const ridgeSteps = 160;
+const ridges = [
+  { center: 0.76, gap: 0.005, height: 0.47, paint: '#3c536988' },
+  { center: 0.76, gap: 0.064, height: 0.34, paint: '#1d364bcc' },
+  { center: 0.75, gap: 0.112, height: 0.25, paint: '#0b2334' },
+];
+const waveCount = 1250;
+const reflectionCount = 190;
+
 // Original illustration. Repaint on a mood change or resize only.
 export function sea(canvas: HTMLCanvasElement, color: string) {
   const g = canvas.getContext('2d');
@@ -8,8 +20,8 @@ export function sea(canvas: HTMLCanvasElement, color: string) {
   canvas.width = w * d;
   canvas.height = h * d;
   g.scale(d, d);
-  let s = 834;
-  const rng = () => (s = Math.imul(s, 16807) >>> 0) / 4294967296;
+  let s = starSeed;
+  const rng = () => (s = Math.imul(s, randomMultiplier) >>> 0) / uint32Range;
   const sky = g.createLinearGradient(0, 0, 0, h);
   sky.addColorStop(0, '#07192c');
   sky.addColorStop(0.46, color + '8a');
@@ -36,12 +48,12 @@ export function sea(canvas: HTMLCanvasElement, color: string) {
   g.beginPath();
   g.arc(x, y, r, 0, Math.PI * 2);
   g.fill();
-  const ridge = (center: number, gap: number, height: number, paint: string) => {
+  for (const { center, gap, height, paint } of ridges) {
     g.fillStyle = paint;
     g.beginPath();
     g.moveTo(0, horizon + 2);
-    for (let t = 0; t <= 160; t++) {
-      const u = t / 160,
+    for (let t = 0; t <= ridgeSteps; t++) {
+      const u = t / ridgeSteps,
         q = Math.max(0, Math.abs(u - center) - gap);
       const z = 0.63 + 0.18 * Math.cos(t * 0.24) + 0.12 * Math.sin(t * 0.83) + rng() * 0.085;
       g.lineTo(w * u, horizon + 2 - h * Math.min(1, 4 * q) * height * z);
@@ -49,22 +61,19 @@ export function sea(canvas: HTMLCanvasElement, color: string) {
     g.lineTo(w, horizon + 2);
     g.closePath();
     g.fill();
-  };
-  ridge(0.76, 0.005, 0.47, '#3c536988');
-  ridge(0.76, 0.064, 0.34, '#1d364bcc');
-  ridge(0.75, 0.112, 0.25, '#0b2334');
+  }
   const lake = g.createLinearGradient(0, horizon, 0, h);
   lake.addColorStop(0, '#27475a');
   lake.addColorStop(1, '#071827');
   g.fillStyle = lake;
   g.fillRect(0, horizon, w, h - horizon);
-  for (let i = 0; i < 1250; i++) {
+  for (let i = 0; i < waveCount; i++) {
     const level = rng(),
       waveX = rng() * w;
     g.fillStyle = color + (rng() < 0.2 ? '43' : '1b');
     g.fillRect(waveX, horizon + (h - horizon) * level, rng() * 34 + 0.2, level * 1.35 + 0.24);
   }
-  for (let i = 0; i < 190; i++) {
+  for (let i = 0; i < reflectionCount; i++) {
     const level = rng(),
       breadth = r * 0.78 + level * r * 0.94;
     const len = rng() * breadth * 0.8;
