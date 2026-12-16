@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { TerrainField } from './map';
 
 export interface GrovePalette {
   leaves: string[];
@@ -97,7 +98,8 @@ class Surfaces {
 type BranchFrame = { a: number; h: number; head: Point; elbow: Point; wood: Tint; leaf: Tint };
 type Crown = BranchFrame & { width: number };
 type Patch = { p: Point; v: number; a: number; base: Point; tint: Tint };
-type Height = (x: number, z: number) => number;
+type Foliage = 'fern' | 'grass';
+type Dimensions = [radius: number, height: number];
 type Planting = { p: Plant; kind: 'tree' | 'patch'; seed: number };
 
 class GroveTile {
@@ -113,7 +115,7 @@ class GroveTile {
   private readonly cream = new THREE.Color('#f8deaa');
   private state = 0;
 
-  constructor(palette: GrovePalette, private readonly heightAt?: Height) {
+  constructor(palette: GrovePalette, private readonly heightAt?: TerrainField) {
     this.leaves = palette.leaves.map((c) => new THREE.Color(c));
     this.flowers = palette.flowers.map((c) => new THREE.Color(c));
     this.bark = new THREE.Color(palette.bark);
@@ -147,7 +149,7 @@ class GroveTile {
   }
 
   // Loft three irregular rings into a rounded, weeping or spear-like crown.
-  private tuft(p: Point, radius: number, h: number, color: Tint, n = 6) {
+  private tuft(p: Point, [radius, h]: Dimensions, color: Tint, n = 6) {
     const { s, shape, rand, between } = this;
     const angle = tau * rand();
     const spire = shape === 'spires';
@@ -172,7 +174,7 @@ class GroveTile {
     }
   }
 
-  private pineTier(p: Point, radius: number, h: number, color: Tint, angle: number) {
+  private pineTier(p: Point, [radius, h]: Dimensions, color: Tint, angle: number) {
     const { s, between } = this;
     const edge: Point[] = [],
       waist: Point[] = [];
@@ -273,7 +275,7 @@ class GroveTile {
         .clone()
         .lerp(pick(leaves), 0.45)
         .multiplyScalar(0.72 + 0.16 * i);
-      this.pineTier(center, h * width * (1 - 0.16 * i), h * (0.33 - i * 0.029), color, a + i * 0.74);
+      this.pineTier(center, [h * width * (1 - 0.16 * i), h * (0.33 - i * 0.029)], color, a + i * 0.74);
     }
   }
 
@@ -283,7 +285,7 @@ class GroveTile {
     const spire = shape === 'spires';
     const width = between(0.88, 1.12);
     const crown = offset(head, 0, h * (spire ? -0.285 : -0.164), 0);
-    this.tuft(crown, h * width * (spire ? 0.105 : 0.166), h * (spire ? 0.295 : 0.176), leaf, 7);
+    this.tuft(crown, [h * width * (spire ? 0.105 : 0.166), h * (spire ? 0.295 : 0.176)], leaf, 7);
     const branches = { ...frame, width };
     for (let i = 0; i < 4; i++) this.branch(branches, i);
   }
@@ -302,7 +304,7 @@ class GroveTile {
       .lerp(pick(leaves), 0.65)
       .multiplyScalar(0.81 + i * 0.064);
     const r = h * between(0.106, 0.153) * width;
-    this.tuft(lobe, r * (spire ? 0.57 : 1), h * (spire ? 0.22 : 0.139), tint);
+    this.tuft(lobe, [r * (spire ? 0.57 : 1), h * (spire ? 0.22 : 0.139)], tint);
     if (willow) {
       for (let k = -2; k <= 2; k++) {
         const turn = theta + k * 0.45;
@@ -310,11 +312,11 @@ class GroveTile {
       }
     } else if (i % 2 === 0) {
       const small = radial(lobe, theta - 0.55, r * 0.75, -0.026 * h);
-      this.tuft(small, r * (spire ? 0.34 : 0.61), h * (spire ? 0.128 : 0.087), pick(leaves), 5);
+      this.tuft(small, [r * (spire ? 0.34 : 0.61), h * (spire ? 0.128 : 0.087)], pick(leaves), 5);
     }
   }
 
-  private cap(p: Point, r: number, h: number, tint: Tint) {
+  private cap(p: Point, [r, h]: Dimensions, tint: Tint) {
     const { s, cream, rand } = this;
     const base = offset(p, 0, -0.02, 0);
     const top = radial(p, rand() * tau, 0.18 * r, h);
@@ -340,8 +342,8 @@ class GroveTile {
     if (kind < 0.038) {
       this.shadow(p, { radius: 0.21 * v, opacity: 0.29 });
       const hat = pick(flowers);
-      this.cap(p, 0.124 * v, 0.184 * v, hat);
-      this.cap(radial(p, a, 0.16 * v, 0), 0.075 * v, 0.126 * v, hat);
+      this.cap(p, [0.124 * v, 0.184 * v], hat);
+      this.cap(radial(p, a, 0.16 * v, 0), [0.075 * v, 0.126 * v], hat);
       return;
     }
     if (kind < 0.14) {
@@ -372,25 +374,27 @@ class GroveTile {
     }
   }
 
-  private fronds({ p, v, a, base, tint }: Patch, kind: 'fern' | 'grass') {
+  private fronds(patch: Patch, kind: Foliage) {
+    const { p, v, a } = patch;
     const fern = kind === 'fern';
-    const { s, between } = this;
     const count = fern ? 7 : 5;
     if (fern) this.shadow(p, { radius: 0.35 * v, opacity: 0.21 });
-    for (let i = 0; i < count; i++) {
-      const phi = a + (i * tau) / count;
-      const length = between(0.74, 1.26) * v;
-      const r = fern ? 0.37 : between(0.09, 0.275);
-      const h = fern ? 0.32 : between(0.16, 0.39);
-      const foot = radial(base, phi, 0.047 * v, 0);
-      const mid = radial(p, phi, r * length * 0.52, h * length * (fern ? 0.96 : 0.45));
-      const tip = radial(p, phi, r * length, h * length * (fern ? 0.69 : 1));
-      const w = length * (fern ? 0.066 : 0.034);
-      const l = radial(mid, phi - Math.PI / 2, w, 0);
-      const b = radial(mid, phi + Math.PI / 2, w, 0);
-      s.face(foot, l, b, tint, [0.37, 0.92, 0.94]);
-      s.face(l, tip, b, tint, [0.92, 1.38, 0.94]);
-    }
+    for (let i = 0; i < count; i++) this.frond(patch, kind, a + (i * tau) / count);
+  }
+
+  private frond({ p, v, base, tint }: Patch, kind: Foliage, phi: number) {
+    const fern = kind === 'fern';
+    const length = this.between(0.74, 1.26) * v;
+    const radius = fern ? 0.37 : this.between(0.09, 0.275);
+    const height = fern ? 0.32 : this.between(0.16, 0.39);
+    const foot = radial(base, phi, 0.047 * v, 0);
+    const mid = radial(p, phi, radius * length * 0.52, height * length * (fern ? 0.96 : 0.45));
+    const tip = radial(p, phi, radius * length, height * length * (fern ? 0.69 : 1));
+    const width = length * (fern ? 0.066 : 0.034);
+    const left = radial(mid, phi - Math.PI / 2, width, 0);
+    const right = radial(mid, phi + Math.PI / 2, width, 0);
+    this.s.face(foot, left, right, tint, [0.37, 0.92, 0.94]);
+    this.s.face(left, tip, right, tint, [0.92, 1.38, 0.94]);
   }
 
   plant({ p, kind, seed }: Planting) {
@@ -418,13 +422,7 @@ class GroveTile {
   }
 }
 
-export function plantGrove(
-  scene: THREE.Scene,
-  palette: GrovePalette,
-  { trees, patches }: { trees: Plant[]; patches: Plant[] },
-  random: () => number,
-  heightAt?: Height,
-): void {
+function groveMaterials() {
   const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   const shade = new THREE.MeshBasicMaterial({
     transparent: true,
@@ -434,6 +432,17 @@ export function plantGrove(
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -2,
   });
+  return { material, shade };
+}
+
+export function plantGrove(
+  scene: THREE.Scene,
+  palette: GrovePalette,
+  { trees, patches }: { trees: Plant[]; patches: Plant[] },
+  random: () => number,
+  heightAt?: TerrainField,
+): void {
+  const { material, shade } = groveMaterials();
   const tiles = new Map<string, Planting[]>();
   function queue(p: Plant, kind: Planting['kind']) {
     const id = Math.floor(p.x / tileSize) + ',' + Math.floor(p.z / tileSize);

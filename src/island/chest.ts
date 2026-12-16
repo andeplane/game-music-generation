@@ -6,21 +6,33 @@ const V = THREE.Vector3;
 const pi = Math.PI;
 
 const slatCount = 10;
+const hingeOffset = 0.412;
+const strapRadius = 0.43;
+const strapHalfWidth = 0.064;
+type Polar = [angle: number, radius: number];
+type Panel = { x: number; width: number; radius: number; color: number };
+
 // Build the slats, lining and straps around a common hinge axis.
-const arc = (x: number, a: number, r: number) => new V(x, Math.sin(a) * r, 0.412 + Math.cos(a) * r);
+function arc(x: number, [angle, radius]: Polar) {
+  return new V(x, Math.sin(angle) * radius, hingeOffset + Math.cos(angle) * radius);
+}
 
 function addSlat(lid: Facets, i: number) {
   const a = (i * pi) / slatCount,
     b = ((i + 1) * pi) / slatCount;
-  const panel = (x: number, w: number, r: number, color: number) => {
-    lid.quad(color, arc(x, a, r), arc(x + w, a, r), arc(x + w, b, r), arc(x, b, r));
+  const panel = ({ x, width, radius, color }: Panel) => {
+    const start: Polar = [a, radius];
+    const end: Polar = [b, radius];
+    lid.quad(color, arc(x, start), arc(x + width, start), arc(x + width, end), arc(x, end));
   };
-  panel(-0.622, 1.244, 0.409, i % 2 ? honey : 0x994529);
-  panel(-0.622, 1.244, 0.371, 0x572638);
+  const body = { x: -0.622, width: 1.244 };
+  panel({ ...body, radius: 0.409, color: i % 2 ? honey : 0x994529 });
+  panel({ ...body, radius: 0.371, color: 0x572638 });
   for (const s of sides) {
-    lid.triangle(leather, arc(s * 0.623, a, 0.411), arc(s * 0.623, b, 0.411), arc(s * 0.623, 0, 0));
+    const end = s * 0.623;
+    lid.triangle(leather, arc(end, [a, 0.411]), arc(end, [b, 0.411]), arc(end, [0, 0]));
     for (const x of [s * 0.368, s * 0.588]) {
-      panel(x - 0.064, 0.128, 0.43, brass);
+      panel({ x: x - strapHalfWidth, width: 2 * strapHalfWidth, radius: strapRadius, color: brass });
       addStrap(lid, x, { a, b, rivet: i % 2 === 0 });
     }
   }
@@ -28,17 +40,17 @@ function addSlat(lid: Facets, i: number) {
 
 function addStrap(lid: Facets, x: number, { a, b, rivet }: { a: number; b: number; rivet: boolean }) {
   for (const side of sides) {
-    const edge = x + side * 0.064;
+    const edge = x + side * strapHalfWidth;
     lid.quad(
       honey,
-      arc(edge, a, 0.406),
-      arc(edge, b, 0.406),
-      arc(edge, b, 0.43),
-      arc(edge, a, 0.43),
+      arc(edge, [a, 0.406]),
+      arc(edge, [b, 0.406]),
+      arc(edge, [b, strapRadius]),
+      arc(edge, [a, strapRadius]),
     );
   }
   if (rivet) {
-    const p = arc(x, (a + b) * 0.5, 0.428);
+    const p = arc(x, [(a + b) * 0.5, 0.428]);
     lid.oval(glint, [p.x, p.y, p.z], [0.023, 0.023, 0.023]);
   }
 }
@@ -79,10 +91,10 @@ function chestBase(root: THREE.Group) {
 export function createChest() {
   const root = new THREE.Group();
   chestBase(root);
-  const hinge = joint(root, 0, 0.548, -0.412);
+  const hinge = joint(root, 0, 0.548, -hingeOffset);
   const lid = new Facets();
   for (let i = 0; i < slatCount; i++) addSlat(lid, i);
-  for (const s of sides) lid.box(brass, [0, 0, 0.412 + s * 0.391], [1.326, 0.055, 0.081], 0.009);
+  for (const s of sides) lid.box(brass, [0, 0, hingeOffset + s * 0.391], [1.326, 0.055, 0.081], 0.009);
   lid.box(leather, [0, -0.037, 0.844], [0.292, 0.282, 0.049], 0.015);
   lid.box(brass, [0, -0.037, 0.871], [0.23, 0.235, 0.048], 0.016);
   lid.rod(seam, [0, -0.033, 0.893], [0, -0.033, 0.917], [0.109, 0.098], 4);

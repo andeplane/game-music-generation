@@ -1,4 +1,4 @@
-import { dist, type Point, type Passable } from './map';
+import { dist, type Point, type Passable, type TerrainField } from './map';
 
 // The two character animations share a normalized contact frame.
 const duration = 0.46;
@@ -64,14 +64,13 @@ const rayStep = 0.25;
 const targetRadius = 0.2;
 const pitchWeight = 0.17;
 const distanceWeight = 0.065;
-type Ground = (x: number, z: number) => number;
 type Target = Point & { health: number };
 type Aim = {
   hero: Point;
   fx: number;
   fz: number;
   pitch?: number;
-  ground: Ground;
+  ground: TerrainField;
   pass: Passable;
 };
 
@@ -104,7 +103,7 @@ export function selectTarget<T extends Target>(
   yaw: number,
   pitch: number | undefined,
   enemies: T[],
-  ground: Ground,
+  ground: TerrainField,
   pass: Passable,
 ): T | undefined {
   const aim = { hero, fx: -Math.sin(yaw), fz: -Math.cos(yaw), pitch, ground, pass };

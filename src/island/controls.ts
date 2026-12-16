@@ -33,7 +33,7 @@ function cancelMovement(stopWalk: () => void) {
 
 function keyboard(stopWalk: () => void, attack: () => void) {
   const keys = new Set<string>();
-  window.addEventListener('keydown', (e) => {
+  function keyDown(e: KeyboardEvent) {
     if (!isGameKey(e)) return;
     e.preventDefault();
     if (e.code === escape) return cancelMovement(stopWalk);
@@ -44,7 +44,8 @@ function keyboard(stopWalk: () => void, attack: () => void) {
     }
     stopWalk();
     keys.add(e.code);
-  });
+  }
+  window.addEventListener('keydown', keyDown);
   window.addEventListener('keyup', (e) => keys.delete(e.code));
   return keys;
 }

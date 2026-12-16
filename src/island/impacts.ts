@@ -169,10 +169,10 @@ function makeHit(index: number, { root, material, eye, view, toEye }: HitContext
     count = 0;
   const phase = index * 2.39996;
 
-  function vertex(x: number, y: number, z: number, color: T.Color, opacity: number) {
+  const vertex: Vertex = (x, y, z, color, opacity) => {
     points.setXYZ(count, x, y, z);
     colors.setXYZW(count++, color.r, color.g, color.b, opacity);
-  }
+  };
 
   function launch(position: T.Vector3, { defeated, reverse }: Impact) {
     style = defeated ? burstStyles.final : burstStyles.glancing;

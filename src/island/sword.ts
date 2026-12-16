@@ -106,7 +106,7 @@ export function makeSwordSweep(
   sweep.frustumCulled = false;
   parent.add(sweep);
 
-  return (progress: number) => {
+  function updateSweep(progress: number) {
     sweep.visible = progress > 0.21 && progress < 0.65;
     if (!sweep.visible) {
       sample(progress, hand, axis);
@@ -125,7 +125,8 @@ export function makeSwordSweep(
       }
     }
     points.needsUpdate = true;
-  };
+  }
+  return updateSweep;
 }
 
 // Keyframes are asymmetric so both swings pass through the reticle.
@@ -191,7 +192,7 @@ export function createFirstPersonSword() {
     bob = 0,
     reverse = false;
 
-  const sweep = makeSwordSweep(root, (progress, hand, axis) => {
+  function sampleHand(progress: number, hand: THREE.Vector3, axis: THREE.Vector3) {
     stroke.at(progress);
     const dip = stroke.returnDip;
     const pose = reverse ? backhand : forehand;
@@ -212,7 +213,8 @@ export function createFirstPersonSword() {
     grip.position.copy(hand);
     grip.quaternion.setFromUnitVectors(up, axis);
     grip.rotateY(stroke.mix(-0.235, pose.wind.roll, pose.contact.roll, pose.follow.roll) + 0.277 * dip);
-  });
+  }
+  const sweep = makeSwordSweep(root, sampleHand);
 
   function animate(time: number, walk: number, attack: number, aspect: number, reverseSwing = false) {
     width = Math.min(aspect, 2.25);

@@ -104,7 +104,7 @@ export function createHero() {
     breath = 0,
     reverse = false;
 
-  const mix = (rest: number, right: number, center: number, left: number) =>
+  const mix: SwordStroke['mix'] = (rest, right, center, left) =>
     reverse ? stroke.mix(rest, left, center, right) : stroke.mix(rest, right, center, left);
 
   function poseUpperBody(progress: number) {

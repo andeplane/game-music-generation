@@ -12,10 +12,13 @@ export function streamer(parent: THREE.Group, side: -1 | 1, length: number) {
   const geo = new THREE.BufferGeometry();
   const count = 9,
     positions = new THREE.BufferAttribute(new Float32Array((count + 1) * 9), 3);
+  const segments: { index: number; u: number; halfWidth: number; arc: number }[] = [];
   const indices: number[] = [],
     colors: number[] = [];
   for (let i = 0; i <= count; i++) {
     const p = 3 * i;
+    const u = i / count;
+    segments.push({ index: p, u, halfWidth: 0.07 * (1 - 0.43 * u), arc: 0.06 * Math.sin(u * pi) });
     for (const color of [wine, red, i === count - 1 ? glint : 0xff5031]) {
       const c = new THREE.Color(color);
       colors.push(c.r, c.g, c.b);
@@ -31,16 +34,14 @@ export function streamer(parent: THREE.Group, side: -1 | 1, length: number) {
   tail.frustumCulled = false;
   ribbon.add(tail);
   return (time: number, walk: number) => {
-    for (let i = 0; i <= count; i++) {
-      const u = i / count;
+    for (const { index, u, halfWidth, arc } of segments) {
       const angle = time * (3.8 + walk * 1.7) - u * 6 + side;
       const x = side * (0.4 - 0.12 * walk) * length * u + Math.cos(angle) * u * 0.052;
-      const y = length * u * (-0.39 + 0.24 * walk + 0.1 * Math.sin(angle)) + 0.06 * Math.sin(u * pi);
-      const z = u * length * (0.59 + 0.18 * walk) + 0.06 * Math.sin(u * pi);
-      const h = 0.07 * (1 - 0.43 * u);
-      positions.setXYZ(i * 3, x, y - h, z);
-      positions.setXYZ(i * 3 + 1, x + 0.023 * side, y, z + (i === count ? -0.06 : 0.017));
-      positions.setXYZ(i * 3 + 2, x, y + h, z + 0.033 * Math.sin(angle));
+      const y = length * u * (-0.39 + 0.24 * walk + 0.1 * Math.sin(angle)) + arc;
+      const z = u * length * (0.59 + 0.18 * walk) + arc;
+      positions.setXYZ(index, x, y - halfWidth, z);
+      positions.setXYZ(index + 1, x + 0.023 * side, y, z + (u === 1 ? -0.06 : 0.017));
+      positions.setXYZ(index + 2, x, y + halfWidth, z + 0.033 * Math.sin(angle));
     }
     positions.needsUpdate = true;
     geo.computeVertexNormals();

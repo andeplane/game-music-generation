@@ -70,7 +70,7 @@ export class Facets {
       h = height / 2,
       d = depth / 2;
     const edge = Math.min(bevel, w * 0.85, h * 0.85, d * 0.85);
-    const ring = (dy: number, inset: number) => {
+    const ring = (dy: number, inset = 0) => {
       const a = w - inset,
         b = d - inset,
         cut = edge - inset;
@@ -90,8 +90,8 @@ export class Facets {
     this.rings(
       color,
       edge
-        ? [ring(-h, edge * 0.75), ring(-h + edge, 0), ring(h - edge, 0), ring(h, edge * 0.75)]
-        : [ring(-h, 0), ring(h, 0)],
+        ? [ring(-h, edge * 0.75), ring(-h + edge), ring(h - edge), ring(h, edge * 0.75)]
+        : [ring(-h), ring(h)],
     );
   }
 

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { seeded } from './map';
+import { seeded, type TerrainField } from './map';
 
 const V = THREE.Vector3;
 const C = THREE.Color;
@@ -31,9 +31,8 @@ class Batch {
 
 type XYZ = [number, number, number];
 type Face = (a: Point, b: Point, c: Point) => void;
-type Height = (x: number, z: number) => number;
 type Rand = () => number;
-type Shell = { stone: Face; tunnel: Face; height: Height; rand: Rand };
+type Shell = { stone: Face; tunnel: Face; height: TerrainField; rand: Rand };
 type Cluster = [number, number, number, Tint];
 const tau = Math.PI * 2;
 const centerX = 10;
@@ -128,7 +127,7 @@ function rockfall({ stone, tunnel, height, rand }: Shell) {
     }
   }
 
-  for (const side of [-1, 1]) {
+  function entranceSide(side: number) {
     boulder([centerX + side * 4.88, 4.36, -2.09], [1.77, 2.88, 1.41]);
     boulder([centerX + side * 4.7, 6.67, -2.42], [1.51, 2.01, 1.23]);
     boulder([centerX + side * 4.48, 8.65, -2.48], [1.49, 1.87, 1.42]);
@@ -149,6 +148,7 @@ function rockfall({ stone, tunnel, height, rand }: Shell) {
       boulder([x, height(x, z) + 0.27 * r, z], [r, r * (0.6 + rand()), r]);
     }
   }
+  for (const side of [-1, 1]) entranceSide(side);
   boulder([centerX, 11.09, -2.3], [1.42, 1.55, 1.44]);
   for (let i = 0; i < 30; i++) {
     const x = centerX + (rand() - 0.5) * 9.2,
@@ -183,8 +183,9 @@ function crystals(inside: Batch, glow: Batch, clusters: Cluster[], rand: Rand) {
   function crystal(base: Point, axis: Point, radius: number, tint: Tint) {
     const tip = base.clone().add(axis);
     const band = base.clone().addScaledVector(axis, 0.77);
-    const edge = (p: Point, a: number, r: number) =>
-      new V(p.x + Math.cos(a) * r, p.y, p.z + Math.sin(a) * r);
+    const baseRadius = radius * 0.69;
+    const edge = (p: Point, angle: number, r = radius) =>
+      new V(p.x + Math.cos(angle) * r, p.y, p.z + Math.sin(angle) * r);
     const start = rand() * tau;
     for (let i = 0; i < 5; i++) {
       const a = start + (i * tau) / 5,
@@ -192,10 +193,10 @@ function crystals(inside: Batch, glow: Batch, clusters: Cluster[], rand: Rand) {
       const low = tint.clone().multiplyScalar(0.045 + rand() * 0.09);
       const high = tint.clone().multiplyScalar(0.42 + rand() * 0.61);
       const peak = high.clone().lerp(ice, 0.27 + rand() * 0.42);
-      const p = edge(base, a, radius * 0.69),
-        q = edge(base, b, radius * 0.69);
-      const l = edge(band, a, radius),
-        r = edge(band, b, radius);
+      const p = edge(base, a, baseRadius),
+        q = edge(base, b, baseRadius);
+      const l = edge(band, a),
+        r = edge(band, b);
       inside.triangle(p, q, l, [low, low, high]);
       inside.triangle(l, q, r, [high, low, high]);
       inside.triangle(l, r, tip, [peak, peak, ice]);
@@ -236,7 +237,7 @@ function growCluster([x, z, h, tint]: Cluster, crystal: Crystal, halo: Halo, ran
 export function buildCave(
   scene: THREE.Scene,
   rockColor: string,
-  height: Height,
+  height: TerrainField,
 ): void {
   const outside = new Batch(),
     inside = new Batch(),
