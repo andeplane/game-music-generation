@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { createEnemy } from './models';
-import { height, clamp, smooth } from './map';
+import { height, clamp, smooth, type Point } from './map';
 
 export const stagger = 0.46;
 export const windup = 0.5;
@@ -22,7 +22,7 @@ function healthBar() {
     root.add(mark);
     return mark;
   });
-  function update(health: number, remaining: number, camera: T.Camera) {
+  function update({ health, hit: remaining }: { health: number; hit: number }, camera: T.Camera) {
     root.quaternion.copy(camera.quaternion);
     const d = camera.position.distanceTo(root.position);
     root.visible = d < 8 && (health > 0 || remaining > 0.15);
@@ -40,7 +40,7 @@ function healthBar() {
   return { root, update };
 }
 
-export function guard(x: number, z: number, id: number) {
+export function guard({ x, z }: Point, id: number) {
   const model = createEnemy();
   const bar = healthBar();
   const floor = new T.Mesh(
@@ -55,7 +55,7 @@ export function guard(x: number, z: number, id: number) {
   const root = new T.Group();
   root.add(model.root, bar.root, floor);
   const state = { root, x, z, id, home: { x, z }, health: 2, hit: 0, charge: 0, dx: 0, dz: 0, spin: 1 };
-  function draw(clock: number, hero: { x: number; z: number }, moving: boolean) {
+  function draw(clock: number, hero: Point, moving = false) {
     const { hit, health, x, z } = state;
     root.visible = !!health || hit > 0;
     if (!root.visible) return;
@@ -80,7 +80,7 @@ export function guard(x: number, z: number, id: number) {
   return Object.assign(state, {
     draw,
     updateBar(camera: T.Camera) {
-      if (root.visible) bar.update(state.health, state.hit, camera);
+      if (root.visible) bar.update(state, camera);
     },
   });
 }

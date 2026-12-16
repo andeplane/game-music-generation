@@ -98,43 +98,72 @@ export function walkable(x: number, z: number) {
   if (dx < 6.6 && z < -2.1 && z > -15.4 && (dx > 2.8 || z < -12.7)) return false;
   return true;
 }
+const multiplier = 1664525;
+const increment = 1013904223;
+const uint32Range = 4294967296;
+
 export function seeded(initial: number) {
   let s = initial;
   return () => {
-    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
-    return s / 4294967296;
+    s = (Math.imul(s, multiplier) + increment) >>> 0;
+    return s / uint32Range;
   };
 }
 
+export type Passable = (x: number, z: number) => boolean;
+type SearchNode = Point & { cost: number; rank: number };
+type Frontier = {
+  open: SearchNode[];
+  best: Map<number, number>;
+  previous: Map<number, Point>;
+};
+
+// Larger than the diameter of the island so that each grid cell has a unique key.
+const stride = 256;
+const key = (p: Point) => p.x * stride + p.z;
+const arrivalRadius = 1.15;
+const trailPenalty = 0.15;
+const maxPenalty = 0.8;
+
+function retrace(end: Point, last: Point, previous: Map<number, Point>) {
+  const route: Point[] = [end];
+  let cur: Point | undefined = last;
+  while (cur && previous.has(key(cur))) {
+    route.push(cur);
+    cur = previous.get(key(cur));
+  }
+  return route.reverse();
+}
+
+function expand(p: SearchNode, end: Point, pass: Passable, { open, best, previous }: Frontier) {
+  for (let dx = -1; dx <= 1; dx++) {
+    for (let dz = -1; dz <= 1; dz++) {
+      const n = { x: p.x + dx, z: p.z + dz };
+      if (!pass(n.x, n.z) || !pass(p.x + dx / 2, p.z + dz / 2)) continue;
+      const penalty = Math.min(trail(n.x, n.z) * trailPenalty, maxPenalty);
+      const cost = p.cost + Math.hypot(dx, dz) * (1 + penalty);
+      if (cost >= (best.get(key(n)) ?? Infinity)) continue;
+      best.set(key(n), cost);
+      previous.set(key(n), p);
+      open.push({ ...n, cost, rank: cost + dist(n, end) });
+    }
+  }
+}
+
 // A small navigation grid lets the tour use the same slopes, shoreline and obstacles as walking.
-export function pathTo(start: Point, end: Point, pass: (x: number, z: number) => boolean) {
+export function pathTo(start: Point, end: Point, pass: Passable) {
   const open = [{ x: Math.round(start.x), z: Math.round(start.z), cost: 0, rank: 0 }];
-  const key = (p: Point) => p.x * 256 + p.z;
-  const previous = new Map<number, Point>(),
-    best = new Map([[key(open[0]), 0]]);
+  const frontier: Frontier = {
+    open,
+    previous: new Map(),
+    best: new Map([[key(open[0]), 0]]),
+  };
   while (open.length) {
     open.sort((a, b) => b.rank - a.rank);
     const p = open.pop()!;
-    if (p.cost > best.get(key(p))!) continue;
-    if (dist(p, end) < 1.15) {
-      const out: Point[] = [end];
-      let cur: Point | undefined = p;
-      while (cur && previous.has(key(cur))) {
-        out.push(cur);
-        cur = previous.get(key(cur));
-      }
-      return out.reverse();
-    }
-    for (let dx = -1; dx <= 1; dx++)
-      for (let dz = -1; dz <= 1; dz++) {
-        const n = { x: p.x + dx, z: p.z + dz };
-        if (!pass(n.x, n.z) || !pass(p.x + dx / 2, p.z + dz / 2)) continue;
-        const cost = p.cost + Math.hypot(dx, dz) * (1 + Math.min(trail(n.x, n.z) * 0.15, 0.8));
-        if (cost >= (best.get(key(n)) ?? Infinity)) continue;
-        best.set(key(n), cost);
-        previous.set(key(n), p);
-        open.push({ ...n, cost, rank: cost + dist(n, end) });
-      }
+    if (p.cost > frontier.best.get(key(p))!) continue;
+    if (dist(p, end) < arrivalRadius) return retrace(end, p, frontier.previous);
+    expand(p, end, pass, frontier);
   }
   return [];
 }

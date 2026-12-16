@@ -1,9 +1,11 @@
-import { dist, type Point } from './map';
+import { dist, type Point, type Passable } from './map';
 
 // The two character animations share a normalized contact frame.
 const duration = 0.46;
 const contact = 0.38;
 const contactTime = contact * duration;
+const bufferStart = 0.25;
+const comboWindow = 0.58;
 export class Swing {
   progress = 0;
   reverse = false;
@@ -19,10 +21,10 @@ export class Swing {
   press() {
     if (this.running) {
       // Buffer one follow-up during the cut and recovery. Never auto-repeat.
-      if (this.progress >= 0.25) this.queued = true;
+      if (this.progress >= bufferStart) this.queued = true;
       return;
     }
-    this.reverse = this.idle < 0.58 && !this.reverse;
+    this.reverse = this.idle < comboWindow && !this.reverse;
     this.running = true;
     this.idle = 0;
   }
@@ -53,40 +55,63 @@ export class Swing {
 }
 
 export const reach = 2.7;
-export function selectTarget<T extends Point & { health: number }>(
+const minRange = 0.001;
+const minAlignment = { thirdPerson: 0.25, firstPerson: 0.61 };
+const maxHeightDifference = 1.65;
+const aimHeight = 0.76;
+const maxPitchError = 0.72;
+const rayStep = 0.25;
+const targetRadius = 0.2;
+const pitchWeight = 0.17;
+const distanceWeight = 0.065;
+type Ground = (x: number, z: number) => number;
+type Target = Point & { health: number };
+type Aim = {
+  hero: Point;
+  fx: number;
+  fz: number;
+  pitch?: number;
+  ground: Ground;
+  pass: Passable;
+};
+
+// An enemy behind a tree or around a corner shouldn't take damage.
+function lineOfSight({ hero, pass }: Aim, delta: Point, d: number) {
+  for (let r = rayStep; r < d - targetRadius; r += rayStep) {
+    if (!pass(hero.x + (delta.x * r) / d, hero.z + (delta.z * r) / d)) return false;
+  }
+  return true;
+}
+
+function targetError(enemy: Target, aim: Aim) {
+  if (!enemy.health) return Infinity;
+  const { hero, fx, fz, pitch, ground } = aim;
+  const d = dist(hero, enemy);
+  if (d > reach || d < minRange) return Infinity;
+  const delta = { x: enemy.x - hero.x, z: enemy.z - hero.z };
+  const alignment = (fx * delta.x + fz * delta.z) / d;
+  if (alignment < (pitch === undefined ? minAlignment.thirdPerson : minAlignment.firstPerson))
+    return Infinity;
+  const dy = ground(hero.x, hero.z) - ground(enemy.x, enemy.z);
+  if (Math.abs(dy) > maxHeightDifference) return Infinity;
+  const elevation = pitch === undefined ? 0 : Math.abs(pitch - Math.atan2(aimHeight + dy, d));
+  if (elevation > maxPitchError || !lineOfSight(aim, delta, d)) return Infinity;
+  return 1 - alignment + elevation * pitchWeight + d * distanceWeight;
+}
+
+export function selectTarget<T extends Target>(
   hero: Point,
   yaw: number,
   pitch: number | undefined,
   enemies: T[],
-  ground: (x: number, z: number) => number,
-  pass: (x: number, z: number) => boolean,
+  ground: Ground,
+  pass: Passable,
 ): T | undefined {
-  const fx = -Math.sin(yaw),
-    fz = -Math.cos(yaw);
+  const aim = { hero, fx: -Math.sin(yaw), fz: -Math.cos(yaw), pitch, ground, pass };
   let best: T | undefined,
     score = Infinity;
   for (const enemy of enemies) {
-    if (!enemy.health) continue;
-    const d = dist(hero, enemy);
-    if (d > reach || d < 0.001) continue;
-    const dx = enemy.x - hero.x,
-      dz = enemy.z - hero.z;
-    const alignment = (fx * dx + fz * dz) / d;
-    if (alignment < (pitch === undefined ? 0.25 : 0.61)) continue;
-    const dy = ground(hero.x, hero.z) - ground(enemy.x, enemy.z);
-    if (Math.abs(dy) > 1.65) continue;
-    const elevation = pitch === undefined ? 0 : Math.abs(pitch - Math.atan2(0.76 + dy, d));
-    if (elevation > 0.72) continue;
-    // An enemy behind a tree or around a corner shouldn't take damage.
-    let blocked = false;
-    for (let r = 0.25; r < d - 0.2; r += 0.25) {
-      if (!pass(hero.x + (dx * r) / d, hero.z + (dz * r) / d)) {
-        blocked = true;
-        break;
-      }
-    }
-    if (blocked) continue;
-    const error = 1 - alignment + elevation * 0.17 + d * 0.065;
+    const error = targetError(enemy, aim);
     if (error < score) {
       best = enemy;
       score = error;
